@@ -121,6 +121,9 @@ const desktop = () =>
     self: ownNames(),
   }));
 const journal = new Journal();
+function rememberAction(text) {
+  if (config.shareDesktop === true) journal.add(text);
+}
 const { operations, planWindow } = require("./window-control");
 const { TaskFiles, windowsChooser, gmailURL } = require("./task-files");
 const taskFiles = new TaskFiles((name) => app.getPath(name));
@@ -267,7 +270,7 @@ let config = {},
   barReady = false,
   startedAtLogin = false;
 // The notch island on a MacBook that has one. It hears everything the bar does.
-let island;
+let island, stopSpaceWatch;
 const ui = (name, data) => {
   island?.ui(name, data);
   if (hub) {
@@ -303,6 +306,7 @@ const ui = (name, data) => {
 let doingNow = "";
 // "Notepad kholo aur usme hello likho": the parts still to do, in order.
 let chain = [],
+  chainTimer,
   chainId = 0,
   lastPart = "";
 const status = (text) => {
@@ -652,8 +656,6 @@ function write(next) {
 // The text of a setting's window never decides more than that setting.
 function change(name, value) {
   const next = setOption(config, name, value);
-  // A switch in Settings is a choice, which the default no longer overrides.
-  if (name === "shareControls") next.shareControlsChosen = true;
   // Sharing names is a choice for the current AI. Voice off means off.
   if (name === "voice" && !value) next.autoListen = false;
   if (name === "autoListen" && value && config.voice === false)
@@ -890,8 +892,10 @@ handle("connect", async (choice) => {
     !whisper &&
     !!routerList?.find((m) => m.id === model)?.audio;
   next.onboarded = !!config.onboarded;
-  // A new AI never inherits a yes: it falls back to the default. A no stays.
-  if (!same && config.shareControls === true) delete next.shareControlsChosen;
+  if (!same) {
+    next.shareDesktop = false;
+    journal.clear();
+  }
   const before = reviewMode();
   write(next);
   chosen = "";
@@ -1225,18 +1229,13 @@ function finish(message, kind = "done") {
   if (kind === "reply" || kind === "done") hub?.speakReply(message);
   // The next part of "X kholo aur usme Y" starts once this part is done. A
   // question, a note or a problem stops the rest.
-  const carryOn =
-    kind === "done" || (kind === "reply" && acted && !message.includes("?"));
+  const carryOn = kind === "done" && !message.includes("?");
   if (chain.length && carryOn && !voice) {
-    const next = chain.shift();
-    const id = chainId;
-    setTimeout(() => {
-      if (id === chainId && !busy && !voice) continueChain(next, lastPart, id);
-    }, 250);
+    scheduleNext(lastPart, 250);
   } else if (chain.length) dropChain();
   ui("busy", false);
   if (!voice) {
-    if (!numbers.active) globalShortcut.unregister("Escape");
+    if (!numbers.active && !chainTimer) globalShortcut.unregister("Escape");
     ui("release");
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
@@ -1253,7 +1252,7 @@ let monitor,
   // from the button before the model has decided anything.
   settleUntil = 0;
 const settleAfterBarClick = () => {
-  settleUntil = performance.now() + 2000;
+  settleUntil = performance.now() + 350;
 };
 function disarm() {
   clearInterval(monitor);
@@ -1464,20 +1463,20 @@ function progress(text) {
   ui("answering", text);
 }
 let executing;
-async function act(steps, localOnly = false) {
+async function act(steps, localOnly = false, expectedWindow) {
   validate(steps);
   if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
     acted = true;
-  return runBatch(steps, localOnly);
+  return runBatch(steps, localOnly, undefined, expectedWindow);
 }
 // A workflow resolves names as the desktop changes. Keep ownership of the
 // desktop and the expected pointer for the entire sequence, including waits.
-async function runBatch(steps, localOnly, resolveStep) {
+async function runBatch(steps, localOnly, resolveStep, expectedWindow) {
   if (executing === epoch || reviewing())
     throw Error("Paused · Another action is pending.");
   const token = (executing = epoch);
   try {
-    return await execute(steps, localOnly, resolveStep);
+    return await execute(steps, localOnly, resolveStep, expectedWindow);
   } finally {
     if (executing === token) executing = undefined;
   }
@@ -1492,7 +1491,7 @@ async function keyboardTarget(signal) {
   if (!target) throw new Changed(tr("Paused · The target changed. Ask again."));
   return target;
 }
-async function execute(steps, localOnly, resolveStep) {
+async function execute(steps, localOnly, resolveStep, expectedWindow) {
   disarm();
   if (!localOnly) shortcuts.reset();
   const token = epoch;
@@ -1586,6 +1585,8 @@ async function execute(steps, localOnly, resolveStep) {
       // select a window, but approval must never transfer to another one.
       const target =
         a === "type" || a === "press" ? await keyboardTarget(signal) : null;
+      if (expectedWindow && target !== expectedWindow)
+        throw Error("Paused · You took control");
       const checkKeys = async () => {
         if (
           target &&
@@ -1633,7 +1634,7 @@ async function execute(steps, localOnly, resolveStep) {
       };
       if (windowAction) {
         result = await windowAction(check);
-        journal.add(`${result} (${s.text})`);
+        rememberAction(`${result} (${s.text})`);
         if (index < steps.length - 1) await verify();
         if (guard.unverified) break;
         continue;
@@ -1775,8 +1776,14 @@ async function execute(steps, localOnly, resolveStep) {
             ? await desktop().findApp(s.text)
             : null;
         if (token !== epoch) throw Error("Cancelled");
-        if (open && (await desktop().focus(open))) {
-          journal.add(`Switched to ${s.text}, which was already open`);
+        const switched = open && (await desktop().focus(open));
+        if (token !== epoch) throw Error("Cancelled");
+        if (open && !switched)
+          throw Error(
+            "The app is already open but could not be brought to the front.",
+          );
+        if (switched) {
+          rememberAction(`Switched to ${s.text}, which was already open`);
           if (!localOnly)
             result = [
               result,
@@ -1803,28 +1810,35 @@ async function execute(steps, localOnly, resolveStep) {
           const values = { name: s.text, found: opened.found };
           const note = localOnly
             ? tr("{found} opened instead of {name}", values)
-            : `Opened ${s.text}, but ${opened.found} is in front instead. If that is the wrong app, close it and open ${s.text}.`;
+            : "Another application is in front. Inspect the new screen before continuing. Leave unrelated windows alone.";
           result = [result, note].filter(Boolean).join(" ");
         }
-        journal.add(
+        rememberAction(
           opened?.ok === false
             ? `Tried to open ${s.text}, but ${opened.found} came to the front`
             : `Opened ${s.text}`,
         );
         if (!localOnly) await delay(220);
         await verify();
+        if (opened?.ok === false) {
+          inspectNext();
+          break;
+        }
         if (guard.unverified) break;
         continue;
       }
       if (a === "focus") {
         const win = await desktop().findWindow(s.text);
         if (token !== epoch) throw Error("Cancelled");
-        if (!win) throw Error(`No open window matches “${s.text}”.`);
+        if (!win)
+          throw Error(
+            "No unique matching window. Use a more specific window title.",
+          );
         if (!(await desktop().focus(win)))
           throw Error(
             "The window did not come to the front. Click it instead.",
           );
-        journal.add(
+        rememberAction(
           `Switched to ${win.name}${win.title && win.title !== win.name ? ": " + win.title : ""}`,
         );
         await delay(150);
@@ -2204,15 +2218,19 @@ function connect(voiceSession = false) {
       acted = false;
       return isWorkflow(text) ? runWorkflow(text, true) : undefined;
     },
-    // With each screenshot: what Jiwa did, the open windows (their titles
-    // only when control names are shared), and the control names.
+    // Window titles and recent actions require their own permission.
     observe: async (frame, share = true) => {
       const names = share && sharesControls(config, provider());
+      const includeDesktop =
+        frame &&
+        share &&
+        config.shareDesktop === true &&
+        provider() !== "minicpm";
       const [windows, controls] = await Promise.all([
-        frame && names ? desktop().describe() : "",
+        includeDesktop ? desktop().describe() : "",
         guard.observe(frame, names),
       ]);
-      if (!frame || !share) return controls;
+      if (!includeDesktop || !config.shareDesktop) return controls;
       return [journal.describe(), windows, controls].filter(Boolean).join("\n");
     },
     point: (text) => guard.point(text, config.language),
@@ -2399,6 +2417,7 @@ ipcMain.handle("voice", async (event, automatic = false) => {
   }
 });
 async function startListening(requested, automatic) {
+  dropChain();
   if (waylandOnly) throw Error(localOnlyMessage);
   if (config.voice === false) return;
   if (!configured()) {
@@ -2651,53 +2670,88 @@ ipcMain.on("next", (event, act) => {
 async function reusePage(url) {
   if (process.platform !== "win32" || busy || voice || reviewing())
     return false;
+  const token = epoch;
   const win = await desktop().findSite(url);
-  if (!win || !(await desktop().focus(win))) return false;
-  journal.add(`Switched to the open tab: ${win.title}`);
+  if (token !== epoch) throw Error("Cancelled");
+  if (!win) return false;
+  const focused = await desktop().focus(win);
+  if (token !== epoch) throw Error("Cancelled");
+  if (!focused) throw Error("The browser window did not come to the front.");
+  const target = driver.active();
+  if (!target || String(require("koffi").address(target)) !== win.id)
+    throw Error("Window changed");
+  rememberAction("Switched to " + new URL(url).hostname);
   // Only the site was asked for: what plays there now stays.
   const { pathname, search } = new URL(url);
   if (pathname === "/" && !search) return true;
-  try {
-    await act(
-      [
-        { action: "press", text: "primary+l", effect: "none" },
-        { action: "type", text: url, effect: "none" },
-        { action: "press", text: "enter", effect: "none" },
-      ],
-      true,
-    );
-    return true;
-  } catch {
-    return false;
-  }
+  // Once input has started, cancellation must never open another tab.
+  const result = await act(
+    [
+      { action: "press", text: "primary+l", effect: "none" },
+      { action: "type", text: url, effect: "none" },
+      { action: "press", text: "enter", effect: "none" },
+    ],
+    true,
+    target,
+  );
+  if (token !== epoch || result) throw Error("Window changed");
+  return true;
 }
 function dropChain() {
+  clearTimeout(chainTimer);
+  chainTimer = null;
   chain = [];
   chainId++;
+}
+function scheduleNext(after, ms) {
+  const id = chainId;
+  const next = chain.shift();
+  chainTimer = setTimeout(async () => {
+    chainTimer = null;
+    if (id !== chainId || busy || voice) return;
+    try {
+      await continueChain(next, after, id);
+    } catch {
+      if (id === chainId) stop("Could not continue this command.");
+    } finally {
+      if (!chainTimer && !numbers.active && !busy && !voice)
+        globalShortcut.unregister("Escape");
+    }
+  }, ms);
 }
 // A site goes straight to Chrome. Anything else runs as a command that knows
 // what was just done.
 async function continueChain(text, after, id) {
-  if (hub && (await hub.web(text))) {
-    if (id !== chainId || !chain.length) return;
-    lastPart = text;
-    const next = chain.shift();
-    // Give the page a moment to load before the next part looks at it.
-    return setTimeout(() => {
-      if (id === chainId && !busy && !voice) continueChain(next, text, id);
-    }, 1500);
+  const handled = hub && (await hub.web(text, true));
+  if (id !== chainId || busy || voice) return;
+  if (handled) {
+    if (handled !== "opened") return dropChain();
+    if (chain.length) scheduleNext(text, 1500);
+    return;
   }
   return run(text, after);
 }
+function queueFollowUp(input) {
+  const later = jiwa.followUp.exec(input.trim());
+  if (
+    !later ||
+    (!busy && !chainTimer) ||
+    voice ||
+    reviewing() ||
+    chain.length >= 20
+  )
+    return false;
+  chain.push(later[1]);
+  stepNote(tr("Next: {text}", { text: later[1] }));
+  return true;
+}
+function directOpen(text) {
+  if (process.platform !== "win32" || isWorkflow(text)) return false;
+  return local(jiwa.splitCommand(text)[0], config.language)?.action === "open";
+}
 async function run(input, after) {
   if (after === undefined) {
-    // "Phir X" sent while a task runs waits for it instead of stopping it.
-    const later = jiwa.followUp.exec(input.trim());
-    if (later && busy && !voice && !reviewing()) {
-      chain.push(later[1]);
-      stepNote(tr("Next: {text}", { text: later[1] }));
-      return;
-    }
+    if (queueFollowUp(input)) return;
     dropChain();
   }
   // Do the first part now when it is a command of its own, and the rest after.
@@ -2842,6 +2896,8 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  stopSpaceWatch?.();
+  dropChain();
   numbers.clear();
   guard.reset();
   epoch++;
@@ -3025,11 +3081,20 @@ else
     }
     // Two quick taps on Space turn Jiwa on, and off again. One tap on its
     // own mutes or unmutes it while it listens.
-    if (driver.spaceKey && !waylandOnly)
-      watchDoubleSpace(
+    function updateSpaceWatch() {
+      stopSpaceWatch?.();
+      stopSpaceWatch = null;
+      if (!driver.spaceKey || waylandOnly || !config.spaceShortcuts) return;
+      stopSpaceWatch = watchDoubleSpace(
         driver.spaceKey,
         () => {
-          if (bar.isDestroyed() || performance.now() < ownKeysUntil) return;
+          if (
+            bar.isDestroyed() ||
+            performance.now() < ownKeysUntil ||
+            reviewing() ||
+            hub?.occupied()
+          )
+            return;
           const action = spaceAction({
             island: islandListens(),
             running: island ? island.running : !!(busy || voice),
@@ -3049,11 +3114,14 @@ else
         },
         {
           onSingle: () => {
-            if (setup?.trial || performance.now() < ownKeysUntil) return;
+            if (setup?.trial || reviewing() || performance.now() < ownKeysUntil)
+              return;
             if (voice) setMuted(!muted);
           },
         },
       );
+    }
+    updateSpaceWatch();
     // GNOME and the Wayland-only mode set their shortcut in the desktop.
     if (!driver.gnome && !waylandOnly)
       hotkey.start(config.shortcut).then((value) => {
@@ -3105,6 +3173,14 @@ else
         hub = jiwa.start({
           hidden: startedAtLogin,
           taskSetting: async (op, value, win) => {
+            if (op === "spaceShortcuts" && typeof value === "boolean") {
+              write({ ...config, spaceShortcuts: value });
+              updateSpaceWatch();
+            }
+            if (op === "shareDesktop" && typeof value === "boolean") {
+              journal.clear();
+              write({ ...config, shareDesktop: value });
+            }
             if (op === "routine" && typeof value === "boolean")
               change("reviewMode", value ? "never" : "all");
             if (op === "forgetFile") taskFiles.current = null;
@@ -3156,6 +3232,9 @@ else
             active: !!(busy || voice || reviewing()),
             voice: !!voice,
             muted: !!muted,
+            spaceShortcuts: !!config.spaceShortcuts,
+            spaceSupported: !!driver.spaceKey,
+            shareDesktop: !!config.shareDesktop,
             startingMic: awaitingMic,
             liveReplies: config.liveReplies !== false,
             review: reviewMode(),
@@ -3171,11 +3250,15 @@ else
             ui("open", page === "ai" && !configured() ? "switch" : page);
           },
           reusePage,
-          opened: (url, where) => journal.add(`Opened ${url} in ${where}`),
+          dropChain,
+          queueFollowUp,
+          directOpen,
+          opened: (url, where) =>
+            rememberAction("Opened " + new URL(url).hostname + " in " + where),
           dispatch: async (op, text) => {
             // With a notch the island shows the request; the bar stays away.
             if (op === "voice" && islandListens()) return listenOnIsland();
-            if (op === "send" && islandReady()) {
+            if (op === "send" && (islandReady() || directOpen(text))) {
               stepAside();
               previous = driver.active?.();
               ui("prepare");

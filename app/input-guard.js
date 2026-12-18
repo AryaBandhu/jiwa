@@ -46,9 +46,11 @@ function watchMovement(mode) {
 // follow it instead of reporting a takeover, then measure from where it rests.
 function watchSettling(mode, settleUntil, now = () => performance.now()) {
   let moved = watchMovement(mode);
+  let origin;
   return (point) => {
+    origin ??= point;
     if (!moved(point, now())) return false;
-    if (now() >= settleUntil) return true;
+    if (now() >= settleUntil || distance(origin, point) > 24) return true;
     moved = watchMovement(mode);
     moved(point, now());
     return false;

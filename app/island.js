@@ -173,6 +173,7 @@ function nextMode(mode, name, data) {
       return { tone: "work", label: "Starting", detail: "" };
     case "listening":
       return { tone: "listen", label: "Listening", detail: "" };
+    case "heard":
     case "partial":
       return text === null
         ? mode

@@ -104,10 +104,9 @@ test("a cancelled check stops at once", async () => {
   );
 });
 
-test("button names are shared by default, and a choice in Settings wins", () => {
-  assert.equal(sharesControls({}, "gemini"), true);
-  // Stored by earlier versions without anyone choosing.
-  assert.equal(sharesControls({ shareControls: false }, "gemini"), true);
+test("button names require opt-in and existing opt-outs are preserved", () => {
+  assert.equal(sharesControls({}, "gemini"), false);
+  assert.equal(sharesControls({ shareControls: false }, "gemini"), false);
   assert.equal(
     sharesControls(
       { shareControls: false, shareControlsChosen: true },

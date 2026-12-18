@@ -286,15 +286,9 @@ function routerModels(data) {
       (a, b) => Number(b.audio) - Number(a.audio) || a.id.localeCompare(b.id),
     );
 }
-// Button names help the AI click the right control. They go only to the AI
-// that already receives the screenshot, after local filtering (cleanName).
-// On unless the person turned it off in Settings. A custom server, whose
-// address anyone can type, still needs an explicit yes. MiniCPM never gets them.
+// Keep existing choices, including explicit opt-outs from older versions.
 function sharesControls(config, id) {
-  if (id === "minicpm") return false;
-  if (config.shareControlsChosen === true || id === "custom")
-    return config.shareControls === true;
-  return true;
+  return id !== "minicpm" && config.shareControls === true;
 }
 module.exports = {
   sharesControls,

@@ -97,6 +97,12 @@ function paint(d) {
   paintUpdate(d);
   $("routine").checked = d.review === "never";
   $("routine").disabled = !!d.active;
+  $("spaceCard").hidden = !d.spaceSupported;
+  $("desktopCard").hidden = d.provider === "minicpm";
+  for (const id of ["spaceShortcuts", "shareDesktop"]) {
+    $(id).disabled = !!d.active;
+    $(id).checked = !!d[id];
+  }
   $("chooseFile").disabled = !!d.active;
   $("forgetFile").disabled = !!d.active;
   $("showFile").disabled = !!d.active;
@@ -313,6 +319,10 @@ $("mode").onchange = () => {
 $("sound").onchange = () => action("sound", $("sound").checked);
 mode();
 $("speak").onchange = () => action("speak", $("speak").checked);
+for (const id of ["spaceShortcuts", "shareDesktop"])
+  $(id).onchange = async () => {
+    if (!(await action(id, $(id).checked))) $(id).checked = !!current[id];
+  };
 $("liveReplies").onchange = () =>
   action("liveReplies", $("liveReplies").checked);
 $("copy").onclick = async () => {

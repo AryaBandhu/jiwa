@@ -504,13 +504,14 @@ function start(adapter) {
   }
   let lastSite,
     expires = 0;
-  async function web(text) {
+  async function web(text, chained = false) {
     const dest = search(text, Date.now() < expires ? lastSite : undefined);
     if (!dest) return false;
     if (openingPage || adapter.state().active) {
       notify("error", "Finish the current task first.");
-      return true;
+      return "blocked";
     }
+    if (!chained) adapter.dropChain?.();
     if (dest === "query") {
       show();
       w.webContents.send(
@@ -521,30 +522,32 @@ function start(adapter) {
         "error",
         "Enter your search after the site name, then press Send.",
       );
-      return true;
+      return "blocked";
     }
     const id = generation;
     openingPage = true;
     adapter.webCommand?.();
     try {
       // The site is open already: use that tab instead of a new one.
-      const where = (await adapter.reusePage?.(dest))
-        ? "the tab that was open"
-        : await openPage(dest);
-      adapter.opened?.(dest, where);
+      const reused = await adapter.reusePage?.(dest);
+      if (id !== generation) return "blocked";
+      const where = reused ? "the tab that was open" : await openPage(dest);
       if (id === generation) {
+        adapter.opened?.(dest, where);
         lastSite = dest.startsWith("https://www.youtube.com/")
           ? "youtube"
           : "google";
         expires = Date.now() + 120000;
         notify("done", "Opened " + lastSite + " in " + where);
+        return "opened";
       }
     } catch {
-      notify("error", "Chrome could not open. Check your Chrome installation.");
+      if (id === generation)
+        notify("error", "Browser action interrupted. Check the active window.");
     } finally {
       openingPage = false;
     }
-    return true;
+    return "blocked";
   }
   ipcMain.handle("jiwa:action", async (e, op, data) => {
     if (
@@ -554,7 +557,16 @@ function start(adapter) {
     )
       return;
     if (op === "state") return state();
-    if (["chooseFile", "showFile", "forgetFile", "routine"].includes(op)) {
+    if (
+      [
+        "chooseFile",
+        "showFile",
+        "forgetFile",
+        "routine",
+        "spaceShortcuts",
+        "shareDesktop",
+      ].includes(op)
+    ) {
       if (!w.isFocused() || adapter.state().active || occupied())
         return "Stop the current task first.";
       await adapter.taskSetting(op, data, w);
@@ -609,6 +621,13 @@ function start(adapter) {
     )
       return halt();
     if (op === "quit") return app.quit();
+    if (
+      op === "send" &&
+      typeof data === "string" &&
+      data.length <= 1500 &&
+      adapter.queueFollowUp(data)
+    )
+      return;
     if (openingPage || lab || dictation || pending || adapter.state().active)
       return "Stop the current task first.";
     if (op === "wake") {
@@ -671,6 +690,12 @@ function start(adapter) {
           ? "Voice requested"
           : "Command submitted",
     );
+    // Keep foreground permission until Windows has activated the chosen app.
+    // Minimizing first can hand the keyboard to an unrelated window.
+    if (op === "send" && adapter.directOpen(text)) {
+      await adapter.dispatch(op, text);
+      return;
+    }
     w.minimize();
     await new Promise((r) => setTimeout(r, 360));
     if (id === generation && !w.isDestroyed()) await adapter.dispatch(op, text);

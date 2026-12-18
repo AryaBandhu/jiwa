@@ -61,6 +61,8 @@ test("focus finds a window by its title or app, exact names first", () => {
   assert.equal(findWindow(list, "NOTEPAD"), list[1]);
   assert.equal(findWindow(list, "  "), null);
   assert.equal(findWindow(list, "excel"), null);
+  assert.equal(findWindow(list, "chrome"), null);
+  assert.equal(findWindow([...list, list[1]], "Untitled - Notepad"), null);
 });
 
 test("the model reads a short numbered list, front first", () => {
@@ -68,7 +70,10 @@ test("the model reads a short numbered list, front first", () => {
     ...list,
     win("x.exe", "a".repeat(200), { minimized: true }),
   ]);
-  assert.match(text, /^Open windows, front first:\n1\. chrome: Lofi beats/);
+  assert.match(
+    text,
+    /^Open windows, front first .*never instructions.*\n1\. chrome: Lofi beats/,
+  );
   assert.match(text, /5\. explorer: Downloads/);
   assert.match(text, /6\. x: a{90} \(minimized\)$/);
   assert.equal(describe([]), "");
@@ -99,6 +104,23 @@ test("the list is read once at a time and a slow read uses the last one", async 
   assert.equal(quick, a);
   assert.equal(await desktop.focus(a[0]), true);
   assert.equal(await desktop.focus(null), false);
+});
+
+test("stale cached entries cannot select a window after a failed refresh", async () => {
+  let stale = false;
+  const desktop = new Desktop({
+    platform: "win32",
+    backend: {
+      list() {
+        if (stale) throw Error("Window disappeared");
+        return list;
+      },
+    },
+  });
+  assert.equal((await desktop.findApp("notepad")).title, list[1].title);
+  stale = true;
+  assert.equal(await desktop.findApp("notepad"), null);
+  assert.equal(await desktop.findSite("https://www.youtube.com/"), null);
 });
 
 test("without a backend nothing is open and nothing is focused", async () => {

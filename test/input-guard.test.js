@@ -292,13 +292,14 @@ test("a hand leaving a just-clicked button is followed, then movement pauses aga
   assert.equal(moved(point(0)), false);
   // The hand drifts off the button while the model is still thinking.
   now = 300;
-  assert.equal(moved(point(200)), false);
-  now = 1200;
-  assert.equal(moved(point(400, 80)), false);
+  assert.equal(moved(point(10)), false);
+  now = 320;
+  assert.equal(moved(point(19, 2)), false);
+  assert.equal(moved(point(200)), true);
   // Once it has had time to rest, moving the mouse is taking over again.
   now = 2100;
-  assert.equal(moved(point(403, 80)), false);
-  assert.equal(moved(point(420, 80)), true);
+  assert.equal(moved(point(22, 2)), false);
+  assert.equal(moved(point(42, 2)), true);
 });
 
 test("without a click to settle, the first movement still pauses", () => {
