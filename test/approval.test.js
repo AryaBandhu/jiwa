@@ -31,6 +31,13 @@ test("buttons that pay, send or delete ask, whatever the model says", () => {
     ["Löschen", "delete"],
     ["Enviar", "send"],
     ["送信", "send"],
+    ["Bhejo", "send"],
+    ["Hatao", "delete"],
+    ["Kharido", "pay"],
+    ["Anumati", "agree"],
+    ["भेजो", "send"],
+    ["मिटाओ", "delete"],
+    ["अनुमति दें", "agree"],
   ])
     assert.equal(cost(click("none"), { item: item(name) }), kind, name);
 });
