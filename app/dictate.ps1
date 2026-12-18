@@ -7,10 +7,27 @@ if ($Speak) {
     try { $speaker.Speak([Console]::ReadLine()) } finally { $speaker.Dispose() }
     exit
 }
-$engine = [System.Speech.Recognition.SpeechRecognitionEngine]::new([Globalization.CultureInfo]::GetCultureInfo('en-US'))
+$recognizers = @([System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers())
+$chosen = $recognizers | Where-Object { $_.Culture.Name -eq 'en-US' } | Select-Object -First 1
+if ($null -eq $chosen) {
+    $chosen = $recognizers | Where-Object { $_.Culture.Name -like 'en-*' } | Select-Object -First 1
+}
+if ($null -eq $chosen) {
+    $chosen = $recognizers | Select-Object -First 1
+}
+if ($null -eq $chosen) {
+    [Console]::WriteLine('ERROR no_recognizer')
+    exit 1
+}
+$engine = [System.Speech.Recognition.SpeechRecognitionEngine]::new($chosen.Culture)
 try {
     $engine.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
-    $engine.SetInputToDefaultAudioDevice()
+    try {
+        $engine.SetInputToDefaultAudioDevice()
+    } catch {
+        [Console]::WriteLine('ERROR no_microphone')
+        exit 1
+    }
     [Console]::WriteLine('READY')
     while ($true) {
         $r = $engine.Recognize([TimeSpan]::FromSeconds(4))
