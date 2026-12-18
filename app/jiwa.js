@@ -1,7 +1,8 @@
-const { BrowserWindow, ipcMain, app } = require("electron");
+const { BrowserWindow, ipcMain, app, shell } = require("electron");
 const path = require("node:path"),
   fs = require("node:fs"),
-  { spawn } = require("node:child_process");
+  { promisify } = require("node:util"),
+  { spawn, execFile } = require("node:child_process");
 
 const { translateCommand, search } = require("./jiwa-commands");
 function chrome() {
@@ -18,6 +19,34 @@ function chrome() {
     if (fs.existsSync(exe)) return exe;
   }
   throw Error("Chrome installation not found.");
+}
+// Open a page in Chrome and say where it opened. chrome() only knows the
+// Windows install folders. macOS finds Chrome by name, and without Chrome the
+// page opens in the default browser, as it does on Linux.
+async function openPage(url, platform = process.platform) {
+  if (platform === "win32") {
+    await new Promise((resolve, reject) => {
+      const child = spawn(chrome(), ["--new-tab", url], {
+        stdio: "ignore",
+        detached: true,
+      });
+      child.once("error", reject);
+      child.once("spawn", () => {
+        child.unref();
+        resolve();
+      });
+    });
+    return "Chrome";
+  }
+  if (platform === "darwin")
+    try {
+      await promisify(execFile)("/usr/bin/open", ["-a", "Google Chrome", url]);
+      return "Chrome";
+    } catch {
+      // Chrome isn't installed. The default browser will do.
+    }
+  await shell.openExternal(url);
+  return "your browser";
 }
 // PowerShell can't read scripts inside the app archive. They ship unpacked.
 const script = (name) =>
@@ -115,6 +144,16 @@ function start(adapter) {
         };
         if (line === "READY") {
           standby();
+          return;
+        }
+        // Heard without enough confidence: never run it. Stop still stops.
+        if (line.startsWith("UNSURE ")) {
+          const doubt = session.doubt(line.slice(7));
+          if (doubt === "stop") {
+            chime("off");
+            halt();
+          } else if (doubt)
+            notify("wake", "Did you say “" + doubt + "”? Say it again.");
           return;
         }
         if (!line.startsWith("HEARD ")) return;
@@ -280,6 +319,7 @@ function start(adapter) {
   const notify = (kind, text = "") => {
     if (kind === "voice" || kind === "stop") disableWake();
     if (kind === "voice") chime("on");
+    if (kind === "mute" || kind === "unmute") chime(kind);
     if (kind === "ended") {
       chime("off");
       // Hands-free: listen for Hey Jiwa again once the AI voice session ends.
@@ -301,8 +341,10 @@ function start(adapter) {
       pulse.hide();
       return;
     }
+    // On a Mac with a notch the island already shows this.
     if (
       !w.isFocused() &&
+      !adapter.island?.() &&
       [
         "voice",
         "heard",
@@ -480,23 +522,13 @@ function start(adapter) {
     openingPage = true;
     adapter.webCommand?.();
     try {
-      await new Promise((resolve, reject) => {
-        const child = spawn(chrome(), ["--new-tab", dest], {
-          stdio: "ignore",
-          detached: true,
-        });
-        child.once("error", reject);
-        child.once("spawn", () => {
-          child.unref();
-          resolve();
-        });
-      });
+      const where = await openPage(dest);
       if (id === generation) {
         lastSite = dest.startsWith("https://www.youtube.com/")
           ? "youtube"
           : "google";
         expires = Date.now() + 120000;
-        notify("done", "Opened " + lastSite + " in Chrome");
+        notify("done", "Opened " + lastSite + " in " + where);
       }
     } catch {
       notify("error", "Chrome could not open. Check your Chrome installation.");

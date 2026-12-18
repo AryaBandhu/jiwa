@@ -69,3 +69,21 @@ test("encoded queries stay on allowlisted hosts", () => {
   );
   assert.equal(search("https://example.org/"), undefined);
 });
+
+test("opening the site is not part of the search", () => {
+  for (const phrase of [
+    "YouTube kholo aur lofi music search karo",
+    "youtube khol ke lofi music search karo",
+    "YouTube open karo and lofi music",
+    "YouTube खोलो और lofi music",
+  ])
+    assert.equal(
+      search(phrase),
+      "https://www.youtube.com/results?search_query=lofi%20music",
+      phrase,
+    );
+  assert.equal(
+    search("Google kholo aur weather search karo"),
+    "https://www.google.com/search?q=weather",
+  );
+});

@@ -83,6 +83,12 @@ function search(s, previous) {
   if (!match) return;
   if (/^(?:search|search karo|search kar do)$/i.test(match[2])) return "query";
   const query = match[2]
+    // "YouTube kholo aur lofi music search karo": opening the site is not
+    // part of what to search for.
+    .replace(
+      /^(?:ko )?(?:kholo|khol do|khol ke|kholke|open karo|open kar do|open karke|खोलो|खोल दो|खोलकर)(?: (?:aur|and|then|phir|और|फिर))? /i,
+      "",
+    )
     .replace(/^search (?:for )?/i, "")
     .replace(/ search (?:karo|kar do)$/i, "")
     .trim();

@@ -167,38 +167,44 @@ function paint(d) {
     listening = d.voice || dictating || d.wake === "awake";
   $("privacy").textContent = d.startingMic
     ? "Mic starting"
-    : listening
-      ? "Mic on · Listening"
-      : wake
-        ? "Mic on · Hey Jiwa"
-        : "Mic off";
+    : d.muted
+      ? "Mic muted · Tap Space to unmute"
+      : listening
+        ? "Mic on · Listening"
+        : wake
+          ? "Mic on · Hey Jiwa"
+          : "Mic off";
   $("privacy").classList.toggle("on", wake || listening);
   $("state").textContent = d.startingMic
     ? "Starting voice…"
-    : lab
-      ? "Testing Freefall"
-      : listening
-        ? "Listening…"
-        : d.active
-          ? "Working…"
-          : wake
-            ? "Say “Hey Jiwa”"
-            : "What can I do for you?";
+    : d.muted
+      ? "Muted"
+      : lab
+        ? "Testing Freefall"
+        : listening
+          ? "Listening…"
+          : d.active
+            ? "Working…"
+            : wake
+              ? "Say “Hey Jiwa”"
+              : "What can I do for you?";
   $("hint").textContent = d.startingMic
     ? "Wait for Listening before speaking."
-    : lab
-      ? "Scripted offline session"
-      : d.voice
-        ? "Voice and screen sharing active"
-        : dictating
-          ? "Speak one English command."
-          : d.wake === "awake"
-            ? "Try “open calculator” or “scroll down”."
-            : wake
-              ? d.wake === "armed"
-                ? "Wake to start AI voice and screen sharing."
-                : "Follow up within 30 seconds without repeating Hey Jiwa."
-              : "Type a command or use the microphone.";
+    : d.muted
+      ? "Nothing you say reaches the AI. Tap Space once to unmute."
+      : lab
+        ? "Scripted offline session"
+        : d.voice
+          ? "Voice and screen sharing active"
+          : dictating
+            ? "Speak one English command."
+            : d.wake === "awake"
+              ? "Try “open calculator” or “scroll down”."
+              : wake
+                ? d.wake === "armed"
+                  ? "Wake to start AI voice and screen sharing."
+                  : "Follow up within 30 seconds without repeating Hey Jiwa."
+                : "Type a command or use the microphone.";
   $("wave").classList.toggle("active", !!(listening || d.active || lab));
   const micModel =
     d.provider === "chatgpt" &&

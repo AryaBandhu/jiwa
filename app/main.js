@@ -67,6 +67,7 @@ const {
   credentials,
   readKey,
   saveConfig,
+  sharesControls,
   codexModels,
   liveModels,
   slots,
@@ -76,6 +77,8 @@ const { checkKey, inspectServer } = require("./connections");
 const { trouble, unanswered, unsure } = require("./trouble");
 const { serviceName, isLive } = require("./ai");
 const { Hotkey, labels } = require("./hotkey");
+const { watchDoubleSpace } = require("./double-space");
+const { Island, spaceAction, haptic } = require("./island");
 const { useConnectorFolder, installConnector } = require("./connector");
 const codex = require("./codex");
 const { OnDevice } = require("./on-device");
@@ -95,6 +98,7 @@ const {
 const { humanPath, settleBeforeClick, wheelPath } = require("./motion");
 const { Answer } = require("./controls/answer");
 const { frontApp } = require("./controls/front");
+const { checkOpened } = require("./open-check");
 const { operations, planWindow } = require("./window-control");
 const { TaskFiles, windowsChooser, gmailURL } = require("./task-files");
 const taskFiles = new TaskFiles((name) => app.getPath(name));
@@ -116,9 +120,10 @@ const { Login, LOGIN_FLAG } = require("./login");
 const {
   pointerMode,
   movedDuringAction,
-  watchMovement,
+  watchSettling,
   alignWindowsPointer,
   typeWindowsText,
+  displayMoved,
 } = require("./input-guard");
 const { language, translate } = require("./i18n");
 let locale = "en";
@@ -204,6 +209,8 @@ let bar,
   live,
   voice = false,
   awaitingMic = false,
+  // When the microphone was muted, or 0. Muted, nothing said leaves Jiwa.
+  muted = 0,
   busy = false,
   epoch = 0,
   previous,
@@ -237,7 +244,10 @@ let config = {},
   shortcut,
   barReady = false,
   startedAtLogin = false;
+// The notch island on a MacBook that has one. It hears everything the bar does.
+let island;
 const ui = (name, data) => {
+  island?.ui(name, data);
   if (hub) {
     if (name === "busy" && !data) hub.notify("sync");
     if (name === "busy" && data) hub.notify("busy", "Processing request");
@@ -245,13 +255,21 @@ const ui = (name, data) => {
       hub.notify("review", "Waiting for your approval");
     if (name === "reset") hub.notify("stop", "Desktop controls stopped");
     if (name === "prefs") hub.notify("prefs");
+    // The dashboard plays the mute and unmute sounds.
+    if (name === "muted")
+      hub.notify(
+        data ? "mute" : "unmute",
+        data ? "Microphone muted" : "Microphone on",
+      );
     if (name === "end")
       hub.notify(
         data.kind,
         {
           done: "Task complete",
           reply: "Response received",
-          notice: "Check the floating bar",
+          notice: island?.available
+            ? "Check Jiwa at the top of the screen"
+            : "Check the floating bar",
           missed: "Try again",
           paused: "Paused for review",
         }[data.kind] || "Response available",
@@ -265,7 +283,54 @@ const status = (text) => {
   doingNow = text;
   ui("status", text);
 };
+// One tap on Space mutes Jiwa while it listens, and another unmutes it. The
+// microphone stays open, so unmuting is instant, but what it hears goes
+// nowhere: not to the AI, the question's answer or the island's voice.
+function setMuted(on) {
+  if (on && !voice) return;
+  if (on === !!muted) return;
+  muted = on ? performance.now() : 0;
+  ui("muted", on);
+  haptic();
+}
+// Jiwa's own key presses reach the same keyboard state as the person's. A
+// Space that Jiwa sends (to pause a video, say) mustn't mute or stop it.
+let ownKeysUntil = 0;
+async function ownKeys(send) {
+  ownKeysUntil = Infinity;
+  try {
+    return await send();
+  } finally {
+    ownKeysUntil = performance.now() + 700;
+  }
+}
 // Show how a request ended: “done”, “reply”, “paused”, “missed” or “notice”.
+// Each step shows on the dashboard and in the island.
+function stepNote(text) {
+  hub?.notify("step", text);
+  island?.ui("status", text);
+}
+// On a MacBook with a notch Jiwa listens and works from the island, and the
+// floating bar opens only when asked for by name: its shortcut or Floating
+// controls. Other Macs and Windows keep the bar.
+function islandReady() {
+  return !!(island?.available && config.onboarded && configured());
+}
+function islandListens() {
+  return islandReady() && config.voice !== false && hearsDirectly();
+}
+// The bar makes way for the island. A bar with the keyboard waits until it
+// has handed it back, or the keys would go nowhere.
+function stepAside() {
+  if (!bar.isDestroyed() && bar.isVisible() && !bar.isFocused()) bar.hide();
+}
+// The app in front keeps the keyboard while Jiwa listens from the island.
+function listenOnIsland() {
+  stepAside();
+  previous = driver.active?.();
+  ui("prepare");
+  ui("listen");
+}
 function end(kind, data) {
   ui("end", {
     kind,
@@ -351,10 +416,21 @@ const guard = new Guard({
   approve: async (proposal) => {
     let keyboard = false;
     const spoken = await canHearAnswer(proposal.signal);
+    const display = shared();
+    // With a notch the question drops from the island, unless the bar is up,
+    // or was put aside for a picture and comes back for the question, or Jiwa
+    // works on another display.
+    const notch =
+      island?.available &&
+      !bar.isVisible() &&
+      !visibility?.parked &&
+      island.anchor();
+    const atIsland = !!notch && notch.display.id === display.id;
     const allowed = await approve(proposal, tr, {
       locale,
-      display: shared(),
-      anchor: driver.gnome ? undefined : layout.anchor(),
+      display,
+      anchor: driver.gnome ? undefined : atIsland ? notch : layout.anchor(),
+      island: atIsland,
       globalKeys: !driver.gnome,
       listen: spoken ? listenForAnswer : undefined,
       onEnd: (why, question) => {
@@ -550,6 +626,8 @@ function write(next) {
 // The text of a setting's window never decides more than that setting.
 function change(name, value) {
   const next = setOption(config, name, value);
+  // A switch in Settings is a choice, which the default no longer overrides.
+  if (name === "shareControls") next.shareControlsChosen = true;
   // Sharing names is a choice for the current AI. Voice off means off.
   if (name === "voice" && !value) next.autoListen = false;
   if (name === "autoListen" && value && config.voice === false)
@@ -604,7 +682,7 @@ function settings() {
     preferences: config.preferences || "",
     slow: !!config.slow,
     reviewMode: reviewMode(),
-    shareControls: config.shareControls === true,
+    shareControls: sharesControls(config, provider()),
     // Only these desktops can name their buttons.
     controlNames: !driver.hypr && !driver.gnome,
     pointerMode: pointerMode(config.pointerMode),
@@ -786,6 +864,8 @@ handle("connect", async (choice) => {
     !whisper &&
     !!routerList?.find((m) => m.id === model)?.audio;
   next.onboarded = !!config.onboarded;
+  // A new AI never inherits a yes: it falls back to the default. A no stays.
+  if (!same && config.shareControls === true) delete next.shareControlsChosen;
   const before = reviewMode();
   write(next);
   chosen = "";
@@ -965,6 +1045,7 @@ function choose(id) {
   if (id === "access") return setup.open("access");
   if (id === "mic") return openMicrophone();
   if (id === "show") return open();
+  if (id === "listen" && islandListens()) return listenOnIsland();
   show();
   if (id === "listen") ui("listen");
   if (id === "settings") ui("open", "main");
@@ -1085,8 +1166,12 @@ function stop(message = "") {
   const listened = voice;
   voice = busy = false;
   awaitingMic = false;
+  muted = 0;
   // The dashboard plays the closing chime and listens for Hey Jiwa again.
-  if (listened) hub?.notify("ended", "Voice session ended");
+  if (listened) {
+    hub?.notify("ended", "Voice session ended");
+    haptic();
+  }
   visibility?.restore();
   presence?.setToolTip("Jiwa");
   globalShortcut.unregister("Escape");
@@ -1125,14 +1210,20 @@ function finish(message, kind = "done") {
 // Only monitor physical input while a model is deciding what to do.
 const cursor = () =>
   compositor ? driver.cursor() : screen.getCursorScreenPoint();
-let monitor;
+let monitor,
+  // A click on the bar leaves a hand on the mouse. It may still drift away
+  // from the button before the model has decided anything.
+  settleUntil = 0;
+const settleAfterBarClick = () => {
+  settleUntil = performance.now() + 2000;
+};
 function disarm() {
   clearInterval(monitor);
   monitor = null;
 }
 function arm() {
   disarm();
-  const moved = watchMovement(config.pointerMode);
+  const moved = watchSettling(config.pointerMode, settleUntil);
   let reading = false;
   const id = (monitor = setInterval(
     async () => {
@@ -1159,7 +1250,10 @@ function arm() {
 }
 let requestId = 0;
 const requests = new Map();
-ipcMain.on("result", (_, id, value, error) => requests.get(id)?.(value, error));
+// Only the bar captures the screen. No other window may hand in a picture.
+ipcMain.on("result", (event, id, value, error) => {
+  if (ours(event)) requests.get(id)?.(value, error);
+});
 async function capture() {
   const output = await driver.monitor();
   const shot = await driver.screenshot(output.name);
@@ -1393,8 +1487,7 @@ async function execute(steps, localOnly, resolveStep) {
     retryClick = null;
     let inputSent = false;
     try {
-      hub?.notify(
-        "step",
+      stepNote(
         doing(step) + (step.target ? " · " + step.target.slice(0, 40) : ""),
       );
       if (resolveStep && !retargeted) {
@@ -1528,7 +1621,7 @@ async function execute(steps, localOnly, resolveStep) {
           (directory ? "chosen folder" : s.text || "Pictures/Jiwa") +
           ": " +
           file;
-        hub?.notify("step", result);
+        stepNote(result);
         if (directory) {
           inspectNext();
           break;
@@ -1548,7 +1641,7 @@ async function execute(steps, localOnly, resolveStep) {
           signal,
         );
         result = "File selected: " + file;
-        hub?.notify("step", result);
+        stepNote(result);
         inspectNext();
         break;
       }
@@ -1635,7 +1728,23 @@ async function execute(steps, localOnly, resolveStep) {
         continue;
       }
       if (a === "open") {
+        const before = frontApp();
         await openProgram(s.text);
+        // Say so when another app came to the front instead of this one.
+        const opened = await checkOpened(s.text, {
+          front: frontApp,
+          before,
+          self: [path.basename(process.execPath), "app.jiwa.desktop"],
+          signal,
+        });
+        if (token !== epoch) throw Error("Cancelled");
+        if (opened?.ok === false) {
+          const values = { name: s.text, found: opened.found };
+          const note = localOnly
+            ? tr("{found} opened instead of {name}", values)
+            : `Opened ${s.text}, but ${opened.found} is in front instead. If that is the wrong app, close it and open ${s.text}.`;
+          result = [result, note].filter(Boolean).join(" ");
+        }
         if (!localOnly) await delay(220);
         await verify();
         if (guard.unverified) break;
@@ -1749,7 +1858,7 @@ async function execute(steps, localOnly, resolveStep) {
           globalShortcut.isRegistered("Escape");
         if (sendEscape) globalShortcut.unregister("Escape");
         try {
-          await driver.press(s.text, signal);
+          await ownKeys(() => driver.press(s.text, signal));
         } finally {
           if (sendEscape && token === epoch && (busy || voice)) watchEscape();
         }
@@ -1770,22 +1879,24 @@ async function execute(steps, localOnly, resolveStep) {
           },
         });
       else if (a === "type" && process.platform === "win32")
-        await typeWindowsText(
-          s.text,
-          driver,
-          check,
-          (ms) => {
-            if (!localOnly && token === epoch) live?.typingPause?.(ms);
-            return delay(ms);
-          },
-          target,
+        await ownKeys(() =>
+          typeWindowsText(
+            s.text,
+            driver,
+            check,
+            (ms) => {
+              if (!localOnly && token === epoch) live?.typingPause?.(ms);
+              return delay(ms);
+            },
+            target,
+          ),
         );
       else if (a === "type") {
         for (const chunk of linux && !driver.gnome
           ? [s.text]
           : s.text.match(/.{1,60}/gsu)) {
           await checkKeys();
-          await driver.type(chunk, signal);
+          await ownKeys(() => driver.type(chunk, signal));
           await delay(12);
         }
       }
@@ -1808,7 +1919,7 @@ async function execute(steps, localOnly, resolveStep) {
         retriedIndex !== index
       ) {
         retriedIndex = index;
-        hub?.notify("step", "Finding the control again");
+        stepNote("Finding the control again");
         retryClick = await guard.refind(s, check);
         if (retryClick) {
           index--;
@@ -1878,15 +1989,18 @@ async function recoverChange(
   if (localOnly || token !== epoch || guard.signal.aborted) return null;
   const handsFree = reviewMode() === "never";
   const skipped = remaining ? " Remaining actions were skipped." : "";
-  // Hands-free: nothing was sent, so the model looks again and tries
-  // another way. The person is never asked to click anything.
-  if (handsFree && typeof error?.recover === "string") {
-    hub?.notify("step", "Looking at the screen again");
+  // Hands-free, or asked only about what matters: nothing was sent, so the
+  // model looks again and tries another way. Nobody is asked to click anything.
+  if (
+    (handsFree || reviewMode() === "matters") &&
+    typeof error?.recover === "string"
+  ) {
+    stepNote("Looking at the screen again");
     return error.recover + skipped;
   }
   if (!error?.changed) {
     if (!handsFree || stoppedByPerson(error)) return null;
-    hub?.notify("step", "Something went wrong · fixing it");
+    stepNote("Something went wrong · fixing it");
     return failedStep(step, error) + skipped;
   }
   // Someone who reviews every action, or who approved this one, hears about
@@ -1899,11 +2013,11 @@ async function recoverChange(
     const frame = await media("frame").catch(() => null);
     if (frame && token === epoch && !guard.signal.aborted) {
       await guard.observe(frame);
-      hub?.notify("step", "Screen changed · asking with a fresh picture");
+      stepNote("Screen changed · asking with a fresh picture");
       return "ask";
     }
   }
-  hub?.notify("step", "Screen changed · looking again");
+  stepNote("Screen changed · looking again");
   const what =
     step.action === "type"
       ? "The active window changed while typing, so typing stopped. Some of the text may already be there."
@@ -1919,7 +2033,7 @@ async function recoverChange(
   );
 }
 const handsFree =
-  "Hands-free mode: the user has already allowed every action they ask for, including clicks, typing, key presses such as meta+d, closing or minimizing windows, uploads and sends. Never ask for permission or confirmation and never ask whether you should do it: do it right away, without narrating between steps. If a step fails, a click misses, the wrong thing opens, nothing changes or a popup gets in the way, look at the new screenshot, work out what went wrong, undo it if needed (escape, alt+left, closing what opened by mistake) and try another way until the requested task is done. Ask a question only when the request is missing something you cannot see or work out, such as an email address. Stop at once when the user says stop, presses Esc or takes over the mouse or keyboard.";
+  "Hands-free mode: the user has already allowed every action they ask for, including clicks, typing, key presses such as meta+d, closing or minimizing windows, uploads and sends. Never ask for permission or confirmation and never ask whether you should do it: do it right away, without narrating between steps. If a step fails, a click misses, the wrong thing opens, nothing changes or a popup gets in the way, look at the new screenshot, work out what went wrong, undo it if needed (escape, alt+left, closing what opened by mistake) and try another way until the requested task is done. Another way never means opening an app, site or window the user did not ask for. Ask a question only when the request is missing something you cannot see or work out, such as an email address. Stop at once when the user says stop, presses Esc or takes over the mouse or keyboard.";
 // Hinglish is shown in Latin letters, even when speech comes back in Devanagari.
 const latin = (text) =>
   languageCode(config.language) === "hi-Latn" ? romanize(text) : text;
@@ -2009,7 +2123,7 @@ function connect(voiceSession = false) {
       return isWorkflow(text) ? runWorkflow(text, true) : undefined;
     },
     observe: (frame, share = true) =>
-      guard.observe(frame, share && config.shareControls === true),
+      guard.observe(frame, share && sharesControls(config, provider())),
     point: (text) => guard.point(text, config.language),
     partial: (text) => ui("partial", latin(text)),
     heard: (text) => {
@@ -2049,7 +2163,7 @@ function connect(voiceSession = false) {
           /^Paused · Another action/.test(String(error?.message ?? ""))
         )
           throw error;
-        hub?.notify("step", "Something went wrong · fixing it");
+        stepNote("Something went wrong · fixing it");
         return (
           "That request did not work: " +
           String(error?.message || "Unknown error")
@@ -2095,7 +2209,10 @@ function connect(voiceSession = false) {
     arm,
   }));
 }
-ipcMain.handle("settings", settings);
+ipcMain.handle("settings", (event) => {
+  if (!ours(event)) throw Error("Unknown window.");
+  return settings();
+});
 const links = {
   openai: "https://platform.openai.com/api-keys",
   google: "https://aistudio.google.com/apikey",
@@ -2134,10 +2251,12 @@ ipcMain.on("stop", (event, reason) => {
 ipcMain.on("quit", (event) => {
   if (event.sender === bar?.webContents) app.quit();
 });
-ipcMain.on("hide", () => {
+ipcMain.on("hide", (event) => {
+  if (!ours(event)) return;
   stop();
   if (!bar.isDestroyed()) bar.hide();
 });
+// Only the bar's microphone speaks to the AI.
 ipcMain.on("audio", (event, bytes) => {
   if (!bar || bar.isDestroyed() || event.sender !== bar.webContents) return;
   if (setup?.trial) return setup.audio(bytes);
@@ -2150,10 +2269,21 @@ ipcMain.on("audio", (event, bytes) => {
         ? "Listening with " + live.sessionModel
         : "Listening session started",
     );
+    haptic();
+  }
+  if (muted) {
+    // A second of silence lets the AI end a turn cut off mid-word. After
+    // that nothing is sent until Jiwa is unmuted.
+    if (!reviewing() && performance.now() - muted < 1000)
+      live?.audio(new Uint8Array(bytes?.byteLength || 0));
+    return;
   }
   // While a question is open, nothing said reaches the AI.
   if (reviewing()) answer?.audio(bytes);
-  else live?.audio(bytes);
+  else {
+    live?.audio(bytes);
+    island?.level(bytes);
+  }
 });
 ipcMain.handle("voice", async (event, automatic = false) => {
   if (event.sender !== bar?.webContents) return;
@@ -2250,6 +2380,10 @@ async function startListening(requested, automatic) {
     }
   }
   voice = true;
+  muted = 0;
+  // Started from the bar on a Mac with a notch: the island takes over now
+  // the bar has handed the keyboard back.
+  if (islandReady()) stepAside();
   awaitingMic = true;
   metrics.send("voice_started", provider());
   ui("busy", false);
@@ -2258,8 +2392,9 @@ async function startListening(requested, automatic) {
   return { capture: !compositor, rate: client.rate || 24000 };
 }
 // Prepare the local CLI during typing. No microphone, frames or prompt are sent.
-ipcMain.on("warm", () => {
+ipcMain.on("warm", (event) => {
   if (
+    !ours(event) ||
     waylandOnly ||
     !configured() ||
     provider() !== "chatgpt" ||
@@ -2362,6 +2497,7 @@ ipcMain.on("command", (event, input) => {
   if (!input.trim()) return;
   if (waylandOnly) return waylandCommand(event, input);
   request = input;
+  settleAfterBarClick();
   return submitBar(input).catch((err) => {
     console.error("Command failed", err?.name);
     stop("Command failed. Try again.");
@@ -2411,6 +2547,7 @@ ipcMain.on("next", (event, act) => {
   if (!request) return ui("listen");
   const local =
     shortcuts.match(request, config.language) || isWorkflow(request);
+  settleAfterBarClick();
   run(
     act === "retry" || local
       ? request
@@ -2486,8 +2623,10 @@ async function run(input) {
         shortcuts.completed(step);
         const done = tr("Done");
         // Advice about the numbers isn't a success. It goes in the bar.
+        // So is another app opening in place of the one asked for.
         const note =
           result === movedTargetNote ||
+          (step.action === "open" && !!result) ||
           (step.action === "numbers" && result && result !== done);
         finish(result || done, note ? "note" : "done");
       }
@@ -2706,6 +2845,58 @@ else
       }
     };
     hotkey = new Hotkey(globalShortcut, toggle);
+    if (mac && !waylandOnly) {
+      island = new Island({
+        active: () => !!(busy || voice || reviewing()),
+        reviewing,
+        // Hidden only to click under it, the bar is still the one showing.
+        barVisible: () =>
+          !bar.isDestroyed() && (bar.isVisible() || !!visibility?.parked),
+        close: () => {
+          stop();
+          if (!bar.isDestroyed()) bar.hide();
+          island.hide();
+        },
+        // A click on the island opens Jiwa itself, not the bar.
+        open: () => (hub ? hub.show() : show()),
+        tr,
+      });
+      island.start();
+      // The island steps aside while the bar is up.
+      bar.on("show", () => island.render());
+      bar.on("hide", () => island.render());
+    }
+    // Two quick taps on Space turn Jiwa on, and off again. One tap on its
+    // own mutes or unmutes it while it listens.
+    if (driver.spaceKey && !waylandOnly)
+      watchDoubleSpace(
+        driver.spaceKey,
+        () => {
+          if (bar.isDestroyed() || performance.now() < ownKeysUntil) return;
+          const action = spaceAction({
+            island: islandListens(),
+            running: island ? island.running : !!(busy || voice),
+            barVisible: bar.isVisible(),
+            islandShown: !!island?.shown,
+          });
+          if (action === "stop") {
+            stop();
+            bar.hide();
+            island?.hide();
+            return;
+          }
+          if (setup?.pressed()) return;
+          if (action === "island") return listenOnIsland();
+          open();
+          if (config.onboarded && isLive(provider())) ui("listen");
+        },
+        {
+          onSingle: () => {
+            if (setup?.trial || performance.now() < ownKeysUntil) return;
+            if (voice) setMuted(!muted);
+          },
+        },
+      );
     // GNOME and the Wayland-only mode set their shortcut in the desktop.
     if (!driver.gnome && !waylandOnly)
       hotkey.start(config.shortcut).then((value) => {
@@ -2720,7 +2911,10 @@ else
     // login start; a later Dock click still opens the bar.
     app.on("activate", (_, visible) => {
       if (setup?.active) return visible ? undefined : setup.returnToWindow();
-      if (!startedAtLogin || barReady) open();
+      if (startedAtLogin && !barReady) return;
+      // With a notch, the Dock opens Jiwa itself; the bar waits to be asked.
+      if (islandReady() && hub) return hub.show();
+      open();
     });
     app.on("second-instance", (_, argv, _cwd, data) => {
       if (argv.includes("--stop")) {
@@ -2734,9 +2928,12 @@ else
       )
         hub ? hub.show() : open();
     });
-    function displayChanged() {
+    function displayChanged(_event, _display, changedMetrics) {
       if (bar.isDestroyed()) return;
-      if (busy || reviewing() || numbers.active || numberedEpoch === epoch)
+      if (
+        displayMoved(changedMetrics) &&
+        (busy || reviewing() || numbers.active || numberedEpoch === epoch)
+      )
         stop(tr("Display changed. Ask again."));
       position();
     }
@@ -2776,6 +2973,7 @@ else
           },
           webCommand: () => metrics.send("command_started", "local"),
           stop,
+          island: () => !!island?.available,
           scan: () => updates.scan(),
           install: (version) => updates.install(version),
           daily: (enabled) => change("automaticUpdates", enabled),
@@ -2800,6 +2998,7 @@ else
             direct: configured() && hearsDirectly() && config.voice !== false,
             active: !!(busy || voice || reviewing()),
             voice: !!voice,
+            muted: !!muted,
             startingMic: awaitingMic,
             liveReplies: config.liveReplies !== false,
             review: reviewMode(),
@@ -2815,11 +3014,23 @@ else
             ui("open", page === "ai" && !configured() ? "switch" : page);
           },
           dispatch: async (op, text) => {
+            // With a notch the island shows the request; the bar stays away.
+            if (op === "voice" && islandListens()) return listenOnIsland();
+            if (op === "send" && islandReady()) {
+              stepAside();
+              previous = driver.active?.();
+              ui("prepare");
+              request = text;
+              settleAfterBarClick();
+              await run(text);
+              return;
+            }
             await show();
             ui("prepare");
             if (op === "voice") ui("listen");
             else if (op === "send") {
               request = text;
+              settleAfterBarClick();
               await run(text);
             }
           },
@@ -2831,7 +3042,9 @@ else
         return setup.open(config.setupStep || "welcome");
       if (process.argv.includes("--settings") && !waylandOnly)
         return choose("settings");
-      visibility.showOnReady(show, voice);
+      // With a notch Jiwa waits at the notch for double Space; the dashboard
+      // has opened, and the bar waits to be asked for.
+      if (!islandReady()) visibility.showOnReady(show, voice);
     });
     bar.on("closed", () => {
       cleanup();
