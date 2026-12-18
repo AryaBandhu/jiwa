@@ -4,7 +4,12 @@ const path = require("node:path"),
   { promisify } = require("node:util"),
   { spawn, execFile } = require("node:child_process");
 
-const { translateCommand, search } = require("./jiwa-commands");
+const {
+  translateCommand,
+  search,
+  splitCommand,
+  followUp,
+} = require("./jiwa-commands");
 function chrome() {
   for (const key of ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]) {
     const root = process.env[key];
@@ -522,7 +527,11 @@ function start(adapter) {
     openingPage = true;
     adapter.webCommand?.();
     try {
-      const where = await openPage(dest);
+      // The site is open already: use that tab instead of a new one.
+      const where = (await adapter.reusePage?.(dest))
+        ? "the tab that was open"
+        : await openPage(dest);
+      adapter.opened?.(dest, where);
       if (id === generation) {
         lastSite = dest.startsWith("https://www.youtube.com/")
           ? "youtube"
@@ -691,4 +700,11 @@ function start(adapter) {
     acknowledge: () => chime("complete"),
   };
 }
-module.exports = { start, translateCommand, search, chrome };
+module.exports = {
+  start,
+  translateCommand,
+  search,
+  splitCommand,
+  followUp,
+  chrome,
+};

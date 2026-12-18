@@ -116,7 +116,10 @@ test("button names are shared by default, and a choice in Settings wins", () => 
     false,
   );
   assert.equal(
-    sharesControls({ shareControls: true, shareControlsChosen: true }, "openai"),
+    sharesControls(
+      { shareControls: true, shareControlsChosen: true },
+      "openai",
+    ),
     true,
   );
 });
@@ -128,7 +131,10 @@ test("a custom server needs a yes, and MiniCPM never gets names", () => {
 });
 
 test("the AI is told to open only what was asked for", () => {
-  assert.match(instructions, /Open only the app, site or window the user named/);
+  assert.match(
+    instructions,
+    /Open only the app, site or window the user named/,
+  );
   assert.match(instructions, /switch to it instead of opening a second copy/);
 });
 

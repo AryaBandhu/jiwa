@@ -39,7 +39,13 @@ const {
   languageInstructions,
   whisperLanguage,
 } = require("./languages");
-const { LocalCommands, folders, programs, validate } = require("./commands");
+const {
+  LocalCommands,
+  folders,
+  programs,
+  validate,
+  local,
+} = require("./commands");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
@@ -99,6 +105,22 @@ const { humanPath, settleBeforeClick, wheelPath } = require("./motion");
 const { Answer } = require("./controls/answer");
 const { frontApp } = require("./controls/front");
 const { checkOpened } = require("./open-check");
+const { Desktop } = require("./desktop-state");
+const { Journal } = require("./journal");
+// Jiwa's own windows are never in the list.
+const ownNames = () =>
+  [
+    process.execPath && path.basename(process.execPath),
+    app.getName?.(),
+    "app.jiwa.desktop",
+  ].filter(Boolean);
+let openWindows;
+const desktop = () =>
+  (openWindows ??= new Desktop({
+    platform: process.platform,
+    self: ownNames(),
+  }));
+const journal = new Journal();
 const { operations, planWindow } = require("./window-control");
 const { TaskFiles, windowsChooser, gmailURL } = require("./task-files");
 const taskFiles = new TaskFiles((name) => app.getPath(name));
@@ -279,6 +301,10 @@ const ui = (name, data) => {
 };
 // What the menu says while something happens.
 let doingNow = "";
+// "Notepad kholo aur usme hello likho": the parts still to do, in order.
+let chain = [],
+  chainId = 0,
+  lastPart = "";
 const status = (text) => {
   doingNow = text;
   ui("status", text);
@@ -1152,6 +1178,7 @@ function cancel() {
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  dropChain();
   numbers.clear();
   shortcuts.reset();
   clearTimeout(idleTimer);
@@ -1196,6 +1223,17 @@ function finish(message, kind = "done") {
   busy = false;
   end(kind, message);
   if (kind === "reply" || kind === "done") hub?.speakReply(message);
+  // The next part of "X kholo aur usme Y" starts once this part is done. A
+  // question, a note or a problem stops the rest.
+  const carryOn =
+    kind === "done" || (kind === "reply" && acted && !message.includes("?"));
+  if (chain.length && carryOn && !voice) {
+    const next = chain.shift();
+    const id = chainId;
+    setTimeout(() => {
+      if (id === chainId && !busy && !voice) continueChain(next, lastPart, id);
+    }, 250);
+  } else if (chain.length) dropChain();
   ui("busy", false);
   if (!voice) {
     if (!numbers.active) globalShortcut.unregister("Escape");
@@ -1391,6 +1429,7 @@ function doing({ action, text }) {
   if (action === "select_file") return "Selecting file";
   if (action === "save_screenshot") return "Saving screenshot";
   if (action === "attach_file") return "Checking attachment";
+  if (action === "focus") return tr("Switching to {name}", { name: text });
   if (action === "open")
     return tr("Opening {name}", {
       name: text.replace(/^\w/, (c) => c.toUpperCase()),
@@ -1594,6 +1633,7 @@ async function execute(steps, localOnly, resolveStep) {
       };
       if (windowAction) {
         result = await windowAction(check);
+        journal.add(`${result} (${s.text})`);
         if (index < steps.length - 1) await verify();
         if (guard.unverified) break;
         continue;
@@ -1728,13 +1768,34 @@ async function execute(steps, localOnly, resolveStep) {
         continue;
       }
       if (a === "open") {
+        // Already open: switch to it instead of opening a second copy. On a
+        // Mac, opening an app that runs already does this by itself.
+        const open =
+          process.platform === "win32" && !folders.includes(s.text)
+            ? await desktop().findApp(s.text)
+            : null;
+        if (token !== epoch) throw Error("Cancelled");
+        if (open && (await desktop().focus(open))) {
+          journal.add(`Switched to ${s.text}, which was already open`);
+          if (!localOnly)
+            result = [
+              result,
+              `${s.text} was already open, so Jiwa switched to it instead of opening another.`,
+            ]
+              .filter(Boolean)
+              .join(" ");
+          await delay(150);
+          await verify();
+          if (guard.unverified) break;
+          continue;
+        }
         const before = frontApp();
         await openProgram(s.text);
         // Say so when another app came to the front instead of this one.
         const opened = await checkOpened(s.text, {
           front: frontApp,
           before,
-          self: [path.basename(process.execPath), "app.jiwa.desktop"],
+          self: ownNames(),
           signal,
         });
         if (token !== epoch) throw Error("Cancelled");
@@ -1745,7 +1806,28 @@ async function execute(steps, localOnly, resolveStep) {
             : `Opened ${s.text}, but ${opened.found} is in front instead. If that is the wrong app, close it and open ${s.text}.`;
           result = [result, note].filter(Boolean).join(" ");
         }
+        journal.add(
+          opened?.ok === false
+            ? `Tried to open ${s.text}, but ${opened.found} came to the front`
+            : `Opened ${s.text}`,
+        );
         if (!localOnly) await delay(220);
+        await verify();
+        if (guard.unverified) break;
+        continue;
+      }
+      if (a === "focus") {
+        const win = await desktop().findWindow(s.text);
+        if (token !== epoch) throw Error("Cancelled");
+        if (!win) throw Error(`No open window matches “${s.text}”.`);
+        if (!(await desktop().focus(win)))
+          throw Error(
+            "The window did not come to the front. Click it instead.",
+          );
+        journal.add(
+          `Switched to ${win.name}${win.title && win.title !== win.name ? ": " + win.title : ""}`,
+        );
+        await delay(150);
         await verify();
         if (guard.unverified) break;
         continue;
@@ -2122,8 +2204,17 @@ function connect(voiceSession = false) {
       acted = false;
       return isWorkflow(text) ? runWorkflow(text, true) : undefined;
     },
-    observe: (frame, share = true) =>
-      guard.observe(frame, share && sharesControls(config, provider())),
+    // With each screenshot: what Jiwa did, the open windows (their titles
+    // only when control names are shared), and the control names.
+    observe: async (frame, share = true) => {
+      const names = share && sharesControls(config, provider());
+      const [windows, controls] = await Promise.all([
+        frame && names ? desktop().describe() : "",
+        guard.observe(frame, names),
+      ]);
+      if (!frame || !share) return controls;
+      return [journal.describe(), windows, controls].filter(Boolean).join("\n");
+    },
     point: (text) => guard.point(text, config.language),
     partial: (text) => ui("partial", latin(text)),
     heard: (text) => {
@@ -2555,7 +2646,69 @@ ipcMain.on("next", (event, act) => {
           request,
   );
 });
-async function run(input) {
+// Windows: a Chrome window already showing the site gets the new address in
+// that tab. False means open a new tab as usual.
+async function reusePage(url) {
+  if (process.platform !== "win32" || busy || voice || reviewing())
+    return false;
+  const win = await desktop().findSite(url);
+  if (!win || !(await desktop().focus(win))) return false;
+  journal.add(`Switched to the open tab: ${win.title}`);
+  // Only the site was asked for: what plays there now stays.
+  const { pathname, search } = new URL(url);
+  if (pathname === "/" && !search) return true;
+  try {
+    await act(
+      [
+        { action: "press", text: "primary+l", effect: "none" },
+        { action: "type", text: url, effect: "none" },
+        { action: "press", text: "enter", effect: "none" },
+      ],
+      true,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+function dropChain() {
+  chain = [];
+  chainId++;
+}
+// A site goes straight to Chrome. Anything else runs as a command that knows
+// what was just done.
+async function continueChain(text, after, id) {
+  if (hub && (await hub.web(text))) {
+    if (id !== chainId || !chain.length) return;
+    lastPart = text;
+    const next = chain.shift();
+    // Give the page a moment to load before the next part looks at it.
+    return setTimeout(() => {
+      if (id === chainId && !busy && !voice) continueChain(next, text, id);
+    }, 1500);
+  }
+  return run(text, after);
+}
+async function run(input, after) {
+  if (after === undefined) {
+    // "Phir X" sent while a task runs waits for it instead of stopping it.
+    const later = jiwa.followUp.exec(input.trim());
+    if (later && busy && !voice && !reviewing()) {
+      chain.push(later[1]);
+      stepNote(tr("Next: {text}", { text: later[1] }));
+      return;
+    }
+    dropChain();
+  }
+  // Do the first part now when it is a command of its own, and the rest after.
+  if (!isWorkflow(input)) {
+    const [head, rest] = jiwa.splitCommand(input);
+    if (rest && local(head, config.language)) {
+      input = head;
+      chain.unshift(rest);
+    }
+  }
+  lastPart = input;
   acted = false;
   changedStreak = 0;
   const command = numberCommand(
@@ -2645,7 +2798,11 @@ async function run(input) {
         return;
       }
       const client = connect();
-      const request = client.ask(input);
+      const request = client.ask(
+        after
+          ? `Already done: "${after}". It is on the screen now. Next: ${input}`
+          : input,
+      );
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
       await request.catch((e) => {
@@ -3013,6 +3170,8 @@ else
             await show();
             ui("open", page === "ai" && !configured() ? "switch" : page);
           },
+          reusePage,
+          opened: (url, where) => journal.add(`Opened ${url} in ${where}`),
           dispatch: async (op, text) => {
             // With a notch the island shows the request; the bar stays away.
             if (op === "voice" && islandListens()) return listenOnIsland();
