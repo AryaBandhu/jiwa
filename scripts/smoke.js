@@ -257,6 +257,12 @@ app
       await run("setRoom(); fit()");
     }
     console.log("Every settings page fits the bar and names its buttons");
+// Clicking away to another app must collapse the sheet: the bar floats
+// above that app, and Escape cannot reach it once it has lost focus.
+await open("ai");
+await run('window.dispatchEvent(new Event("blur"))');
+await check('$("settings").hidden && innerWidth === 240 && innerHeight === 42');
+console.log("Settings collapses when the bar loses focus");
 
     await open("ask");
     assert.equal((await prefs()).reviewMode, "matters");
