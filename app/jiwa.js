@@ -417,10 +417,22 @@ function start(adapter) {
     adapter.dictating?.();
     notify("dictating", "Starting Windows speech • English US");
     const resumeToken = generation;
-    async function end(text) {
+    async function end(text, errorMessage) {
       if (dictation !== p) return;
       dictation = null;
       p.kill();
+      if (errorMessage) {
+        notify("error", errorMessage);
+        if (
+          prefix &&
+          !w.isDestroyed() &&
+          !listener &&
+          !adapter.state().active &&
+          resumeToken === generation
+        )
+          enableWake(false);
+        return;
+      }
       if (prefix) {
         if (text?.trim()) await web(prefix + text.trim().slice(0, 300));
         else notify("error", "I missed the search. Say YouTube search again.");
@@ -453,6 +465,16 @@ function start(adapter) {
           notify("dictating", "What should I search for on YouTube?");
         else if (s === "READY")
           notify("dictating", "Listening locally • one English command");
+        else if (s === "ERROR no_recognizer")
+          end(
+            null,
+            "No Windows speech recognizer found. Install English speech in Windows Settings > Time & language > Speech.",
+          );
+        else if (s === "ERROR no_microphone")
+          end(
+            null,
+            "Cannot access Windows microphone. Allow mic access in Settings > Privacy & security > Microphone.",
+          );
         if (s.startsWith("TEXT ")) end(s.slice(5));
       });
     p.on("exit", () => end());
