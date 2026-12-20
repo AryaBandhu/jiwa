@@ -30,7 +30,6 @@ if (waylandOnly && !wayland) {
 
 const fs = require("node:fs");
 const path = require("node:path");
-const releaseVersion = require("./release-version");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -648,7 +647,7 @@ const permissionState = () =>
   );
 const login = new Login({ app });
 const metrics = require("./analytics").analytics({
-  version: releaseVersion,
+  version: require("../package.json").version,
   platform: process.platform,
   save: (analytics) => write({ ...config, analytics }),
   active: () =>
@@ -769,7 +768,7 @@ function settings() {
   const loginStatus = login.status();
   const connection = provider();
   return {
-    version: releaseVersion,
+    version: app.getVersion(),
     packaged: app.isPackaged,
     automaticUpdates: config.automaticUpdates === true,
     updateProgress,
@@ -4495,7 +4494,7 @@ else
             analyticsEnabled: metrics.enabled,
             analyticsSupported: !linux,
             update: updates.status || { phase: "idle" },
-            version: releaseVersion,
+            version: updates.current,
             daily: config.automaticUpdates !== false,
             packaged: app.isPackaged,
             configured: configured(),

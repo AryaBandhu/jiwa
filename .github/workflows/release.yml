@@ -28,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$TAG" = "v$(node -p 'require("./app/release-version")')"
+          test "$TAG" = "v$(node -p 'require("./package.json").version')"
           if gh release view "$TAG" --json isDraft > "$RUNNER_TEMP/release.json"; then
             jq -e '.isDraft' "$RUNNER_TEMP/release.json"
           elif test -f "releases/$TAG.md"; then

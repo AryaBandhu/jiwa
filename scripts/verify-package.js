@@ -31,13 +31,8 @@ module.exports = async ({
       "package.json",
     ),
   );
-  const label = require("../app/release-version");
-  const revision = packaged.jiwaRevision ? "." + packaged.jiwaRevision : "";
-  if (
-    packaged.version + revision !== label ||
-    packager.appInfo.buildVersion !== label
-  )
-    throw Error("Packaged Jiwa revision does not match the release.");
+  if (packaged.version !== require("../package.json").version)
+    throw Error("Packaged Jiwa version does not match the release.");
   const extra = entries.find(
     (s) => !/^\/(app|assets|node_modules|package\.json)(\/|$)/.test(s),
   );

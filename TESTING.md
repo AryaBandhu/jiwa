@@ -3,12 +3,6 @@
 Run `npm ci` and then `npm test`. The same tests run with `npm run check`.
 To run individual files with Node, run `npm run test:fixtures` once after installing dependencies.
 
-For a four-part hotfix such as `v0.9.2.1`, keep the three-part package
-version and set both `jiwaRevision` and `build.buildNumber` to `"1"` in
-`package.json`. Remove both fields for the next three-part release.
-`node -p "require('./app/release-version')"` prints the expected tag
-without its leading `v`. Existing updaters only discover three-part tags.
-
 ## Reference files
 
 The published timing, scoring, cost, demo, design and language examples use

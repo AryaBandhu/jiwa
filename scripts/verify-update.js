@@ -6,13 +6,12 @@ const assert = require("node:assert/strict");
 const { load } = require("js-yaml");
 const { verifyManifest } = require("../app/updates");
 const { version } = require("../package.json");
-const releaseVersion = require("../app/release-version");
 const [, , platform, arch] = process.argv;
 assert.ok(["win32", "darwin"].includes(platform));
 const mac = platform === "darwin";
 const file =
   "Jiwa-" +
-  releaseVersion +
+  version +
   (mac ? "-mac-" + arch + ".zip" : "-win-" + arch + "-Setup.exe");
 const manifest = mac ? "latest-mac.yml" : "latest.yml";
 const read = (name) => fs.readFileSync(path.join("dist", name));
