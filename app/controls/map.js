@@ -106,20 +106,25 @@ function pointTarget(text, language = "auto", limit = 96) {
     return;
   return { label: button + match[2], button };
 }
+// Ignore native menu hints without ignoring arbitrary words in parentheses.
+function labelText(s) {
+  return s
+    .normalize("NFC")
+    .toLowerCase()
+    .trim()
+    .replace(
+      /\s+\((?:(?:ctrl|alt|cmd|command|shift)\s*\+\s*)+[a-z0-9+ ]+\)$/i,
+      "",
+    )
+    .replace(/(?:…|\.{3})$/u, "")
+    .trim();
+}
 function findLabel(items, { label, button }) {
-  const normalize = (s) =>
-    s
-      .normalize("NFC")
-      .toLowerCase()
-      .trim()
-      .replace(/\s+\((?:ctrl|alt|cmd|command|shift)\+[a-z0-9+ ]+\)$/i, "")
-      .replace(/(?:…|\.{3})$/u, "")
-      .trim();
-  const query = normalize(label);
-  const shortName = button && normalize(button);
+  const query = labelText(label);
+  const shortName = button && labelText(button);
   if (!query) return null;
   const matches = items.filter(({ name, role }) => {
-    const fullName = normalize(name);
+    const fullName = labelText(name);
     if (shortName)
       return (
         role === "button" && (fullName === shortName || fullName === query)
@@ -142,7 +147,9 @@ const words = (text) =>
     ? text
         .toLowerCase()
         .normalize("NFKC")
-        .replace(/[^\p{L}\p{N}]+/gu, " ")
+        // Preserve vowel signs and other marks. Removing them can collapse
+        // distinct Hindi labels into the same sequence of consonants.
+        .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
         .trim()
     : "";
 const within = (outer, inner) =>
@@ -226,6 +233,7 @@ module.exports = {
   hints,
   hit,
   pointTarget,
+  labelText,
   findLabel,
   cleanName,
   aim,

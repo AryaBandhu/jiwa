@@ -43,6 +43,11 @@ node scripts/start.js scripts/check-window-lifecycle.js --bar-test
 The editor test requires VS Code to be installed and closed. Chrome runs
 with an isolated profile. The browser test reads the selected tab title
 after the page records a real click and a positive scroll offset.
+The `--actions` check feeds transcripts to the live voice handler and moves
+the Windows pointer in that profile. It verifies a hover, a button moving
+on approach, a single click, a repeated pause, mute, a choice between two
+buttons with the same name, a follow-up click, reload, scrolling in both
+directions and new tabs. The search opens an offline test page.
 The command sequence test uses two local Electron windows in place of
 Notepad and Chrome. Analytics and email checks use local test data.
 
@@ -52,3 +57,6 @@ Notepad and Chrome. Analytics and email checks use local test data.
 uses the configured Gemini connection and consumes API quota. Add `--hinglish`
 for the second set of phrases. These checks use synthetic speech and a
 test image. They record the requested actions without executing them.
+Use `--browser --tracking` together for ten browser, pointer, playback
+and arithmetic prompts. The check uses Windows speech synthesis.
+Add `--trace-synthetic` to see the resulting transcripts.

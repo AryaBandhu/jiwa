@@ -347,7 +347,15 @@ function reposition(previous, request) {
     names: order.map((j) => names[j]),
   };
 }
-module.exports = { workspace, siteWindow, reposition };
+function knownSite(name) {
+  const key = aliases.get(name) || name;
+  return key !== "blank" && Object.hasOwn(sites, key) ? key : undefined;
+}
+function siteURL(name) {
+  const key = knownSite(name);
+  if (key) return sites[key];
+}
+module.exports = { workspace, siteWindow, reposition, knownSite, siteURL };
 
 // Chrome page titles change while loading. The browser's own window id
 // remains stable across navigation and across identical blank pages.

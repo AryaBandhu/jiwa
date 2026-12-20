@@ -31,6 +31,21 @@ function noTranscript(client) {
 // Only local speech can wait this long, because it knows the words by then and
 // doesn't keep a finished command waiting.
 const thinkingBlocks = 45;
+// Most continuing words start within half a second. Keep recognizing during
+// that gap so waiting for a correction doesn't add a second Whisper request.
+const continuationBlocks = 24;
+const onsetBlocks = 4;
+const previewBlocks = 15;
+
+// A short, explicit navigation command can finish after the quick pause.
+// A sustained phrase, an app launch, or "scroll kar do" can still be
+// followed by a direction, destination, "mat karo" or another instruction.
+function mayContinue(text, voiced) {
+  if (voiced >= previewBlocks) return true;
+  return /^(?:open|launch|start|create)\s|(?:^|\s)(?:kholo|khol\s*(?:do|lo|de)|खोलो|खोल\s*(?:दो|लो|दे))[\s.!?।]*$|^(?:scroll|स्क्रॉल|स्क्रोल)(?:\s+(?:ka?ro|ka?r\s*(?:do|lo|de)|करो|कर\s*(?:दो|लो|दे)))?[\s.!?।]*$/iu.test(
+    text.trim(),
+  );
+}
 function suspicious(text, audio) {
   if (!text || /^(?:type|write|dictate|likho|लिखो)\s/iu.test(text.trim()))
     return false;
@@ -140,13 +155,19 @@ class Speech {
     if (!pending.settled || pending.stale) return;
     const { text, error, last } = pending;
     if (text) {
-      if (
-        !/(?:^|\s)(?:then|and|aur|phir|lekin|but|nahi|mat|और|फिर|मत)[,.!। ]*$/iu.test(
-          text,
-        ) &&
-        this.complete(text)
-      )
-        this.end(true);
+      if (pending.finishAfter === undefined) {
+        const unfinished =
+          /(?:^|\s)(?:then|and|aur|phir|fir|lekin|but|nahi|mat|और|फिर|मत)[,.!। ]*$/iu.test(
+            text,
+          );
+        pending.finishAfter =
+          unfinished || !this.complete(text)
+            ? thinkingBlocks
+            : mayContinue(text, this.voiced)
+              ? continuationBlocks
+              : this.pauseBlocks;
+      }
+      if (this.quiet >= pending.finishAfter) this.end(true);
     } else if (last || error?.cause?.name === "TimeoutError") this.end();
     else this.hear(true);
   }
@@ -170,6 +191,7 @@ class Speech {
     this.parts = [];
     this.loud = 0;
     this.quiet = 0;
+    this.voiced = 0;
     this.active = false;
   }
   push(bytes) {
@@ -180,24 +202,35 @@ class Speech {
     if (!this.active) {
       if (this.parts.length > 14) this.parts.shift();
       this.loud = loud ? this.loud + 1 : 0;
-      if (this.loud >= 4) {
+      if (this.loud >= onsetBlocks) {
         const prefix = this.parts;
         this.start();
         this.parts = prefix;
         this.active = true;
+        this.voiced = onsetBlocks;
         this.partialBlocks = 0;
       }
     } else {
       this.loud = loud ? this.loud + 1 : 0;
       // Later in a pause, a short noise isn't the speaker going on. In case it
       // was a word after all, the whole clip is transcribed again at the end.
-      const talking = loud && (this.quiet < this.pauseBlocks || this.loud >= 4);
-      if (talking) this.discardTranscript();
-      else if (loud && this.pending) this.pending.stale = true;
+      const limit = this.complete ? thinkingBlocks : this.pauseBlocks;
+      // Near the deadline even a brief syllable may be the start of a
+      // correction. Give it a fresh pause instead of submitting mid-word.
+      const talking =
+        loud &&
+        (this.quiet < this.pauseBlocks ||
+          this.loud >= onsetBlocks ||
+          (this.complete && this.quiet >= limit - onsetBlocks));
+      if (talking) {
+        this.voiced =
+          this.quiet >= this.pauseBlocks - 7 ? this.loud : this.voiced + 1;
+        this.discardTranscript();
+      } else if (loud && this.pending) this.pending.stale = true;
       if (!loud) this.discardPartial();
       if (talking && !this.partialRequest) {
         this.partialBlocks++;
-        if (this.partialBlocks >= 15) {
+        if (this.partialBlocks >= previewBlocks) {
           this.partialBlocks = 0;
           this.startPartial();
         }
@@ -218,7 +251,6 @@ class Speech {
         this.attempts++;
         this.hear(false);
       }
-      const limit = this.complete ? thinkingBlocks : this.pauseBlocks;
       if ((!loud && this.quiet >= limit) || this.parts.length >= 1500)
         this.end();
       else if (this.complete) this.decide();

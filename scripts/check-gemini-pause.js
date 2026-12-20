@@ -28,6 +28,7 @@ fs.writeFileSync(
     models: { gemini: "gemini-4-live" },
     reviewMode: tabs || editor || snap ? "never" : "matters",
     localVoice: false,
+    slow: actions,
     autoListen: false,
     spaceShortcuts: true,
     automaticUpdates: false,
@@ -47,7 +48,11 @@ mod.Gemini = class extends mod.Gemini {
       performDesktop: async (task) => {
         if (actions) {
           checkChrome();
-          assert.ok(["target", "new_tab", "scroll"].includes(task.kind));
+          assert.ok(
+            ["target", "new_tab", "scroll", "browser_control"].includes(
+              task.kind,
+            ),
+          );
         }
         try {
           outcome = await callbacks.performDesktop(task);
@@ -195,11 +200,21 @@ require("../app/main");
     hub.minimize();
     const driver = require("../app/native");
     const click = driver.click;
+    let clicks = 0,
+      moves = 0;
     driver.click = (...args) => {
       checkChrome();
+      clicks++;
       click(...args);
     };
-    driver.key = () => {
+    const key = driver.key;
+    let addressEntry = false;
+    driver.key = (code, ...args) => {
+      if (actions && addressEntry && code === 13) {
+        // Check only on key-down. Always release our own Enter key.
+        if (args[0]) checkChrome();
+        return key(code, ...args);
+      }
       throw Error("Unexpected keyboard input");
     };
     if (actions) {
@@ -213,6 +228,7 @@ require("../app/main");
       };
       driver.move = (point) => {
         checkChrome();
+        moves++;
         move(point);
       };
       const done = client.done;
@@ -222,20 +238,76 @@ require("../app/main");
       };
       await require("./check-browser-tabs")(
         3,
-        async (kind, check) => {
+        async (kind, check, startPoint) => {
           checkChrome = check;
+          if (startPoint) {
+            check();
+            driver.move({ x: startPoint[0], y: startPoint[1] });
+            await delay(95);
+          }
           outcome = null;
-          const transcript =
-            kind === "new_tab"
-              ? "naya tab khol do"
-              : kind === "scroll"
-                ? "Scroll down karo."
-                : "Test Connect par click karo";
+          addressEntry = kind === "search_tab";
+          clicks = moves = 0;
+          const transcript = {
+            choose: "Review wale button pe mouse le jao",
+            choose_right: "Right wala",
+            follow_click: "Ab ispe click kar do.",
+            hover: "Save button par mouse le jao",
+            named_click: "Connect wale button pe click kar do",
+            pause: "Pause the video",
+            pause_again: "Pause the video",
+            mute: "Mute the video",
+            reload: "Reload",
+            search_tab: "Naye tab mein jaake Google par Jiwa test search karo",
+            new_tab: "naye tab khol lo",
+            scroll_up: "Thoda upar scroll karo",
+            scroll: "Scroll kar do.",
+          }[kind];
+          assert.ok(transcript);
+          console.time(kind);
+          await client.receive({ started: true });
           await client.receive({ spoken: true, transcript });
+          // Reproduce the bar returning above the tab strip between
+          // transcription and action. The browser must retain focus.
+          if (kind === "new_tab") {
+            bar.showInactive();
+            await delay(100);
+            checkChrome();
+          }
+          await client.receive({ spoken: true, ended: true });
           await client.receive({ delta: "I did it", done: true });
+          console.timeEnd(kind);
           assert.ok(outcome, "No local action ran");
+          if (kind === "choose") {
+            assert.match(outcome, /Multiple controls/);
+            assert.equal(moves, 0);
+          }
+          if (kind.startsWith("choose")) assert.equal(clicks, 0);
+          if (kind === "choose_right") assert.match(outcome, /Pointer placed/);
+          if (kind === "follow_click")
+            assert.match(outcome, /button label changed/);
+          if (kind === "hover" || kind === "pause_again")
+            assert.equal(clicks, 0);
+          if (kind === "named_click") {
+            assert.ok(
+              moves >= 4,
+              "Expected continuous movement of the physical pointer",
+            );
+            console.log(moves + " physical cursor positions");
+          }
+          if (
+            ["pause", "mute", "named_click", "reload", "follow_click"].includes(
+              kind,
+            )
+          )
+            assert.equal(clicks, 1, kind);
+          if (["pause", "mute"].includes(kind)) assert.equal(outcome, "Done");
+          if (kind === "pause_again") assert.match(outcome, /already/);
+          if (addressEntry) assert.equal(outcome, "Search opened in a new tab");
           if (kind === "scroll")
             assert.equal(total, 600, "One downward scroll expected");
+          if (kind === "scroll_up")
+            assert.equal(total, 400, "One smaller upward scroll expected");
           if (kind === "named_click" || kind === "scroll")
             assert.equal(outcome, "Done");
           if (kind === "new_tab") assert.equal(outcome, "New tab opened");

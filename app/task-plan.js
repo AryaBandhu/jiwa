@@ -2,6 +2,8 @@ const { declinedAction, local } = require("./commands");
 const { desktopRequest, clean, join } = require("./desktop-voice");
 const { workspace } = require("./workspace");
 const { semantic } = require("./evidence");
+const { tabContext, destination, mapSearch } = require("./browser-voice");
+const { calculation } = require("./voice-math");
 
 const ordinalWords = [
   "first|1st|pehla|pehle|पहला|पहले",
@@ -93,11 +95,13 @@ function specific(text, platform) {
     };
     if (Object.hasOwn(aliases, basic.label))
       return { ...basic, label: aliases[basic.label], alias: true };
-    if (semantic(basic.label)) return { ...basic, goal: true };
+    if (basic.gesture !== "move" && semantic(basic.label))
+      return { ...basic, goal: true };
   }
 }
 function part(text, platform) {
   const direct =
+    tabTask(text, platform) ||
     workspace(text, platform) ||
     ordinalTarget(text) ||
     specific(text, platform) ||
@@ -106,20 +110,69 @@ function part(text, platform) {
   const step = local(text, "auto", platform);
   if (allowed.has(step?.action)) return { kind: "local", step };
 }
+function tabTask(text, platform, scoped = tabContext(text)) {
+  if (!scoped || (scoped.browser === "safari" && platform !== "darwin")) return;
+  const dest = destination(scoped.body);
+  const browser = scoped.browser === "browser" ? undefined : scoped.browser;
+  if (dest) return { kind: "new_tab", browser, destination: dest };
+  if (
+    /^(?:(?:ye|yeh|yah|ye wala|यह|ये|वो|woh|wo|isko|इसे|इसको) (?:ka?r ?do|ka?ro|ka?r de|कर दो|करो)|do (?:it|this|that)|search(?: ka?ro| ka?r ?do| करो| कर दो)?)$/u.test(
+      scoped.body,
+    )
+  )
+    return {
+      kind: "clarify",
+      message: "Naye tab mein kaunsi website kholun ya kya search karun?",
+    };
+}
 function planRequest(input, platform = process.platform) {
   if (
     !["win32", "darwin"].includes(platform) ||
     typeof input !== "string" ||
-    input.length > 640
+    input.length > 640 ||
+    /[\r\n]/u.test(input.trim())
   )
     return;
   const text = clean(input);
   if (
     !text ||
     declinedAction(text) ||
-    /^(?:type|write|dictate|search|likho|लिखो|search for) |["“”\n]/u.test(text)
+    /^(?:type|write|dictate|likho|लिखो) |["“”\n]/u.test(text)
   )
     return;
+  const scope = tabContext(text);
+  const tab = scope && tabTask(text, platform, scope);
+  if (tab) return tab;
+  const maps = mapSearch(text);
+  if (maps) return { kind: "new_tab", destination: maps };
+  const math = calculation(text);
+  if (math) return math;
+  if (text.startsWith("search ")) return desktopRequest(text, platform);
+  if (scope && !(scope.browser === "safari" && platform !== "darwin")) {
+    // Keep a new tab and its destination together, even in a longer list.
+    // Accept a local scroll tail only when every part is understood.
+    const tail = scope.body.split(
+      /(?:,?\s+(?:and then|then|aur phir|aur fir|phir|fir|uske baad|उसके बाद|और फिर|फिर|and|aur|और)\s+|[,;]\s*)/u,
+    );
+    const dest = destination(tail[0]);
+    if (dest) tail.shift();
+    const steps = tail.map((p) => local(p, "auto", platform));
+    if (steps.length && steps.every((step) => step?.action === "scroll")) {
+      const first = {
+        kind: "new_tab",
+        browser: scope.browser === "browser" ? undefined : scope.browser,
+      };
+      if (dest) first.destination = dest;
+      return build([
+        first,
+        ...steps.map((step) =>
+          step.pages
+            ? { kind: "scroll", dy: step.dy, pages: step.pages }
+            : { kind: "local", step },
+        ),
+      ]);
+    }
+  }
   if (
     /^(?:what did i (?:ask|say)(?: last| before)?|last request|pichli command|maine kya (?:bola|poocha) tha|मैंने क्या कहा था)$/u.test(
       text,
@@ -199,6 +252,9 @@ function heading(task) {
     ).trim();
   if (task.kind === "target")
     return task.gesture.replace("_", " ") + " · " + task.label;
+  if (task.kind === "browser_control")
+    return task.op === "reload" ? "Reload page" : task.op + " video";
+  if (task.kind === "calculation") return "Calculate " + task.expression;
   if (task.kind === "workspace")
     return "Arrange " + task.slots.map((s) => s.site || s.app).join(", ");
   return task.kind.replaceAll("_", " ");

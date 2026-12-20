@@ -401,7 +401,14 @@ test("smart pointer delivers one named click then returns to its starting point"
   });
   assert.equal(result, "Done");
   assert.deepEqual(desk.clicks, [[790, "left"]]);
-  assert.deepEqual(moves, [790, 500]);
+  assert.ok(moves.length > 2, "The physical pointer should glide");
+  assert.deepEqual(moves.slice(-2), [790, 500]);
+  assert.ok(
+    moves
+      .slice(0, -1)
+      .every((x, i) => x >= (i ? moves[i - 1] : 500) && x <= 790),
+    "No overshoot into a neighbouring control",
+  );
   assert.equal(desk.x, 500);
 });
 test("smart pointer leaves manual movement, held buttons and user preferences alone", async () => {

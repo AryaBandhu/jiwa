@@ -2,6 +2,7 @@
 // from the AI tools: screen text cannot manufacture a layout/undo command.
 const { appName, declinedAction, local } = require("./commands");
 const { windowTarget } = require("./window-control");
+const { tabWords, wheelCommand, browserControl } = require("./browser-voice");
 
 function clean(input) {
   return input
@@ -161,7 +162,12 @@ function layoutRequest(input, platform = process.platform) {
 // Match complete requests only. A sentence with a follow-up, a quoted command
 // or a negation must never be reduced to an unrelated desktop action.
 function quickDesktop(text, platform) {
-  let phrase = text
+  const control = browserControl(text);
+  if (control) return control;
+  const scroll = wheelCommand(text);
+  if (scroll?.pages)
+    return { kind: "scroll", pages: scroll.pages, dy: scroll.dy };
+  let phrase = tabWords(text)
     .replace(
       /^(?:click (?:on )?(?:the )?new tab(?: button)?|new tab (?:button )?(?:par|pe) click (?:karo|kar do))$/,
       "new tab",
@@ -184,6 +190,18 @@ function quickDesktop(text, platform) {
       new RegExp(" (?:in |on )?" + browser + "(?: mein| me| par)?$"),
     );
   if (app) phrase = phrase.replace(app[0], "").trim();
+  if (
+    /^(?:(?:open|show) (?:a |the )?(?:second|2nd|other) tab|(?:doosra|dusra|doosri|dusri|दूसरा|दूसरी) tab (?:kholo|open karo))$/u.test(
+      phrase,
+    )
+  ) {
+    return {
+      kind: "clarify",
+      message: /^(?:open|show) /.test(phrase)
+        ? "Switch to the second open tab or open a new one?"
+        : "Pehle se khule doosre tab par jaun ya naya tab kholun?",
+    };
+  }
   if (
     /^(?:(?:open|create|add|launch|make) )?(?:(?:a|one|ek|another|an) )?(?:new|naya|nayi|naya sa|blank) tab(?: (?:kholo|khol ?(?:do|de|lo|dena|dijiye)|open (?:karo|kar ?(?:do|de))|banao|bana do))?$/.test(
       phrase,
@@ -229,11 +247,106 @@ function quickDesktop(text, platform) {
   )
     return { kind: "minimize_all" };
 }
+// A position is meaningful only alongside a named control. Never turn
+// "click on the left", a correction, or a compound sentence into a click.
+function namedPointer(text, platform) {
+  const phrase = text
+    .replace(/^(?:could you |can you |would you )(?:please )?/, "")
+    .replace(/ le ja$/u, " le jao")
+    .replace(/ ले जा$/u, " ले जाओ")
+    .replace(/^(?:mouse se |माउस से )/u, "");
+  const hover =
+    /^(?:hover (?:over |on )?|move (?:the |my )?(?:mouse|cursor|pointer) (?:over|to|onto|on) )(?:the )?(.{1,72})$/.exec(
+      phrase,
+    ) ||
+    /^(?:mouse|cursor|pointer|माउस|कर्सर)(?: ko| को)? (.{1,72}?) (?:par|pe|ke upar|पर|पे|के ऊपर) (?:le ?(?:jao|aao)|rakh ?do|rakho|ले ?(?:जाओ|आओ)|रख ?दो|रखो)$/u.exec(
+      phrase,
+    ) ||
+    /^(.{1,72}?) (?:par|pe|ke upar|पर|पे|के ऊपर) (?:(?:mouse|cursor|pointer|माउस|कर्सर)(?: ko| को)? (?:le ?(?:jao|aao)|rakh ?(?:do|de)|rakho|le ja ?(?:do|de)|move (?:karo|kar ?do)|ले ?(?:जाओ|आओ)|रख ?दो|रखो)|hover (?:karo|kar ?do|करो|कर दो))$/u.exec(
+      phrase,
+    );
+  const eng =
+    /^(?:(right|double|left)[ -])?click (?:on )?(?:the )?(.{1,72})$/.exec(
+      phrase,
+    );
+  const hi =
+    /^(.{1,72}?) (?:par|pe|पर|पे) (?:mouse se |माउस से )?(?:(right|double|left|राइट|डबल|लेफ्ट) )?(?:click|क्लिक)(?: ka?ro| ka?r ?(?:do|de|lo|dena|dijiye)| कर दे| करो| कर दो| कर दीजिए)?$/u.exec(
+      phrase,
+    );
+  if (!hover && !eng && !hi) return;
+  let label = (hover?.[1] || eng?.[2] || hi[1])
+    .replace(/ बटन$/u, " button")
+    .replace(
+      /^(.+? button) (?:on|at) (?:the )?(left|right|top|bottom)$/,
+      "$2 $1",
+    );
+  const hints = {};
+  const literal = /^button (?:called|named|labelled|labeled) (.+)$/.exec(label);
+  if (literal) {
+    label = literal[1];
+    hints.role = "button";
+  }
+  const namedButton = / (?:wale |wala |wali |वाले |वाला |वाली )?button$/u;
+  if (namedButton.test(label)) {
+    const base = label
+      .replace(namedButton, "")
+      .replace(/^(?:baaye|baye|baayi|बाएं|बाएँ|बाईं) /u, "left ")
+      .replace(/^(?:daaye|daye|daayi|दाएं|दाएँ|दाईं) /u, "right ");
+    const positioned =
+      /^(left|right|top|bottom|upar|neeche|ऊपर|नीचे|लेफ्ट|राइट)(?: side)?(?: wala| wale| wali| वाला| वाले| वाली)? (.+)$/u.exec(
+        base,
+      );
+    if (positioned) {
+      hints.position =
+        {
+          upar: "top",
+          neeche: "bottom",
+          ऊपर: "top",
+          नीचे: "bottom",
+          लेफ्ट: "left",
+          राइट: "right",
+        }[positioned[1]] || positioned[1];
+    }
+    if (hover || positioned || base + " button" !== label) {
+      label = positioned?.[2] || base;
+      hints.role = "button";
+    }
+  }
+  if (
+    !label ||
+    /^(?:button|icon|link|field|checkbox|बटन|लिंक|आइकन)$/u.test(label)
+  )
+    return;
+  if (
+    /^(?:left|right|top|bottom|upper|lower|middle|center|red|green|blue|yellow|mouse|above|below|next|previous|back of|where|that|the one|cursor|pointer|hover|click|move|upar|neeche|ऊपर|नीचे|राइट|लेफ्ट)(?: |$)|(?:^| )(?:mat|nahi|nahin|नहीं|मत|never|not|unless|except|instead|don['’]?t|without|if|agar|अगर|or|ya|या)(?: |$)/u.test(
+      label,
+    )
+  )
+    return;
+  // Leave numbered, positional and multi-step requests to their usual handlers.
+  if (
+    /^(?:\d+|here|there|karo|kar do|it|this|that|first|second|third|last|current|yahan|wahan|isme|is|us)(?: |$)|[,;“”"]| (?:and|aur|then|phir|और|फिर|fir) /u.test(
+      label,
+    ) ||
+    local(text, "auto", platform)
+  )
+    return;
+  const how = eng?.[1] || hi?.[2];
+  const gesture = hover
+    ? "move"
+    : /^(right|राइट)$/u.test(how)
+      ? "right_click"
+      : /^(double|डबल)$/u.test(how)
+        ? "double_click"
+        : "click";
+  return { kind: "target", label, gesture, ...hints };
+}
 function desktopRequest(input, platform = process.platform) {
   if (
     !["darwin", "win32"].includes(platform) ||
     typeof input !== "string" ||
-    input.length > 420
+    input.length > 420 ||
+    /[\r\n]/u.test(input.trim())
   )
     return;
   const layout = layoutRequest(input, platform);
@@ -241,7 +354,9 @@ function desktopRequest(input, platform = process.platform) {
   const text = clean(input);
   if (
     declinedAction(text) ||
-    /^(?:type|write|likho|लिखो|dictate|search) /u.test(text)
+    /^(?:type|write|likho|लिखो|dictate|search(?! (?:button|icon|field|बटन|आइकन)(?: par | pe | पर | पे | ke upar | के ऊपर ))) /u.test(
+      text,
+    )
   )
     return;
   const quick = quickDesktop(text, platform);
@@ -257,37 +372,6 @@ function desktopRequest(input, platform = process.platform) {
         (/^(up|upar|ऊपर)$/u.test(amount[2] || amount[3]) ? -1 : 1) *
         (/^(zyada|a lot)$/.test(amount[1] || amount[4]) ? 1200 : 200),
     };
-  const eng =
-    /^(?:(right|double|left)[ -])?click (?:on )?(?:the )?(.{1,72})$/.exec(text);
-  const hi =
-    /^(.{1,72}?) (?:par|pe|पर|पे) (?:(right|double|left|राइट|डबल|लेफ्ट) )?(?:click|क्लिक)(?: karo| kar do| kar de| kar dena| कर दे| करो| कर दो| कर दीजिए)?$/u.exec(
-      text,
-    );
-  if (!eng && !hi) return;
-  const label = (eng?.[2] || hi[1]).replace(/ बटन$/u, " button");
-  if (
-    /^(?:left|right|top|bottom|upper|lower|middle|center|red|green|blue|yellow|mouse|above|below|next|previous|back of|where|that|the one)(?: |$)|(?:^| )(?:mat|nahi|nahin|नहीं|मत|instead|unless|except)(?: |$)/u.test(
-      label,
-    )
-  )
-    return;
-  // Leave numbered, positional and multi-step requests to their usual handlers.
-  if (
-    /^(?:\d+|here|there|karo|kar do|it|this|that|first|second|third|last|current|yahan|wahan|isme|is|us)(?: |$)|[,;]| (?:and|aur|then|phir|और) /u.test(
-      label,
-    ) ||
-    local(text, "auto", platform)
-  )
-    return;
-  const how = eng?.[1] || hi?.[2];
-  return {
-    kind: "target",
-    label,
-    gesture: /^(right|राइट)$/u.test(how)
-      ? "right_click"
-      : /^(double|डबल)$/u.test(how)
-        ? "double_click"
-        : "click",
-  };
+  return namedPointer(text, platform);
 }
 module.exports = { layoutRequest, desktopRequest, targetName, clean, join };

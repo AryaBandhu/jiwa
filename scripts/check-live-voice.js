@@ -53,18 +53,37 @@ function clip(text) {
   return Buffer.concat([Buffer.alloc(9600), audio]);
 }
 async function run() {
-  const prompts = process.argv.includes("--hinglish")
+  const browser = process.argv.includes("--browser");
+  const tracking = process.argv.includes("--tracking");
+  const prompts = browser
     ? [
-        ["Chrome kholo.", "open", "chrome"],
-        ["Chrome band kar de.", "close_window", "chrome"],
-        ["Scroll down karo.", "scroll"],
+        ["Naye tab khol lo.", "new_tab"],
+        ["Scroll kar do.", "scroll"],
+        ["Open YouTube in a new tab.", "new_tab", "youtube"],
+        ["Open a new tab and search for coffee.", "new_tab", "coffee"],
+        ["Scroll up.", "scroll-up"],
+        ...(tracking
+          ? [
+              ["Move the mouse to the Save button.", "target", "move save"],
+              ["Click the Connect button.", "target", "click connect"],
+              ["Pause the video.", "browser_control", "pause"],
+              ["Scroll down half a page.", "scroll", "0.5"],
+              ["Multiply twenty three by seven.", "calculation", "161"],
+            ]
+          : []),
       ]
-    : [
-        ["Open Google Chrome.", "open", "chrome"],
-        ["Close Google Chrome.", "close_window", "chrome"],
-        ["Scroll down.", "scroll"],
-        ["What color is the screen? Answer in one word.", "red"],
-      ];
+    : process.argv.includes("--hinglish")
+      ? [
+          ["Chrome kholo.", "open", "chrome"],
+          ["Chrome band kar de.", "close_window", "chrome"],
+          ["Scroll down karo.", "scroll"],
+        ]
+      : [
+          ["Open Google Chrome.", "open", "chrome"],
+          ["Close Google Chrome.", "close_window", "chrome"],
+          ["Scroll down.", "scroll"],
+          ["What color is the screen? Answer in one word.", "red"],
+        ];
   const cases = prompts.map(([prompt, ...expected]) => [
     clip(prompt),
     ...expected,
@@ -88,7 +107,40 @@ async function run() {
   const bot = new Gemini(key, {
     provider: "gemini",
     model: config.models?.gemini || defaults.gemini,
-    preferences: "",
+    preferences: browser
+      ? "For a new tab, a named button, a video command or a scroll request call desktop once with a wait step. Jiwa handles the user's transcript locally."
+      : "",
+    ...(browser
+      ? {
+          desktopRequest(text) {
+            const task =
+              require("../app/task-plan").planRequest(text) ||
+              require("../app/desktop-voice").desktopRequest(text);
+            if (task) return task;
+            const step = require("../app/commands").local(text, "auto");
+            if (step?.action === "scroll")
+              return { kind: "scroll", dy: step.dy };
+          },
+          async performDesktop(task) {
+            const dest = task.destination;
+            actions.push({
+              action:
+                task.kind === "scroll" && task.dy < 0 ? "scroll-up" : task.kind,
+              dy: task.dy,
+              text:
+                dest?.query ||
+                dest?.site ||
+                task.op ||
+                task.result ||
+                (task.pages
+                  ? String(task.pages)
+                  : task.label &&
+                    task.gesture + " " + task.label.replace(/ button$/, "")),
+            });
+            return "Done";
+          },
+        }
+      : {}),
     frame: async () => frame,
     arm() {},
     cancel() {},
@@ -124,6 +176,21 @@ async function run() {
   });
   let tick,
     passed = 0;
+  if (browser && process.argv.includes("--trace-synthetic")) {
+    const receive = bot.receive.bind(bot);
+    bot.receive = (e) => {
+      if (e.started || e.ended || e.done || e.calls?.length)
+        console.log(
+          "Speech events",
+          Object.keys(e)
+            .filter(
+              (k) => ["started", "ended", "done", "calls"].includes(k) && e[k],
+            )
+            .join(","),
+        );
+      return receive(e);
+    };
+  }
   try {
     await bot.voiceReady();
     console.log("Connected", bot.model);

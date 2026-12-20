@@ -134,6 +134,17 @@ function windows() {
   const windowAt = lib.func("void *WindowFromPoint(int64_t)");
   const ancestor = lib.func("void *GetAncestor(void *, uint32_t)");
   const getRect = lib.func("int GetWindowRect(void *, void *)");
+  const clientRect = lib.func("int GetClientRect(void *, void *)");
+  const windowDpi = lib.func("uint32_t GetDpiForWindow(void *)");
+  function activeHeight() {
+    const window = active(),
+      rect = Buffer.alloc(16);
+    if (!window || !clientRect(window, rect)) return;
+    const dpi = windowDpi(window);
+    const height = rect.readInt32LE(12) - rect.readInt32LE(4);
+    if (dpi > 0 && height > 0 && active() === window)
+      return Math.round((height * 96) / dpi);
+  }
   const cursorPosition = lib.func("int GetCursorPos(void *)");
   function pointerPosition() {
     const p = Buffer.alloc(8);
@@ -209,6 +220,7 @@ function windows() {
     active,
     pointerWindow,
     pointerPosition,
+    activeHeight,
     scrollPoint,
     focusedControl,
     isWindow: lib.func("int IsWindow(void *)"),

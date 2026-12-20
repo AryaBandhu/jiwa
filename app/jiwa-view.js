@@ -264,12 +264,12 @@ function paint(d) {
       : lab
         ? "Testing Freefall"
         : listening
-          ? "Listening…"
+          ? "I’m listening…"
           : d.active
             ? "Working…"
             : wake
               ? "Say “Hey Jiwa”"
-              : "What can I do for you?";
+              : "What shall we do today?";
   // Parking the bar to capture a frame triggers a visibility sync. Keep the
   // live transcript through that repaint, and clear it with the turn.
   if (
@@ -289,7 +289,7 @@ function paint(d) {
     heard = "";
   else if (d.kind === "heard") heard = d.text;
   $("hint").textContent = d.startingMic
-    ? "Wait for Listening before speaking."
+    ? "Wait for the microphone to turn on."
     : d.muted
       ? "Nothing you say reaches the AI. Tap Space once to unmute."
       : lab
@@ -304,7 +304,7 @@ function paint(d) {
                 ? d.wake === "armed"
                   ? "Wake to start AI voice and screen sharing."
                   : "Follow up within 30 seconds without repeating Hey Jiwa."
-                : "Type a command or use the microphone.";
+                : "Speak naturally or type a task.";
   $("wave").classList.toggle("active", !!(listening || d.active || lab));
   const micModel =
     d.provider === "chatgpt" &&
@@ -326,15 +326,17 @@ function paint(d) {
   if (d.kind === "dictating" && d.text.startsWith("Say your"))
     $("hint").textContent = d.text;
   if (d.text) {
+    const message =
+      d.kind === "done" && d.text === "Done" ? "Task completed ✓" : d.text;
     const row = document.createElement("div"),
       time = document.createElement("time");
-    row.textContent = d.text;
+    row.textContent = message;
     row.className = d.kind;
     time.textContent = new Date().toLocaleTimeString("en-GB");
     row.append(time);
     $("feed").prepend(row);
     if ($("feed").children.length > 60) $("feed").lastChild.remove();
-    $("latest").textContent = d.text + "  ›";
+    $("latest").textContent = message + "  ›";
     if (d.kind === "error" || d.text.startsWith("Try open")) toast(d.text);
   }
 }

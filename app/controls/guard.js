@@ -9,7 +9,8 @@ const {
   nameScore,
 } = require("./map");
 const { cost, needsHand } = require("./cost");
-const { expectation, verifyGoal } = require("../evidence");
+const { expectation, verifyGoal, buttonRenamed } = require("../evidence");
+const renamed = "Clicked once. The button label changed.";
 
 const uncertain =
   "No visible change. Inspect the next image. Do not repeat this input or assume it worked.";
@@ -229,6 +230,22 @@ class Guard {
       y: item.y,
     });
     return true;
+  }
+  // A move may reveal a tooltip or change a hover style, but must never
+  // activate a button. Keep the exact selection for the final hit test.
+  async bindHover(step) {
+    const { observation, signal } = this;
+    if (
+      !observation?.frame ||
+      (observation.window && this.activeWindow() !== observation.window)
+    )
+      stale();
+    const items = await observation.map;
+    signal.throwIfAborted();
+    const item = hit(items || [], step.x, step.y);
+    if (observation !== this.observation || (step.visualOnly ? !!item : !item))
+      stale();
+    return { frame: observation.frame, target: item?.target, reviewed: false };
   }
   // Start a read only for a command, never for idle live video. Without
   // permission to share labels, model inference starts without waiting for it.
@@ -631,9 +648,13 @@ class Guard {
     const goal =
       (local || step.effect === "send") &&
       expectation(step, observation, (await observation.map) || []);
+    let labelChanged = false;
     if (goal) {
       same = !(await verifyGoal(goal, this, observation.window, signal));
       if (!same) frame = await next();
+    } else if (same && local && !more) {
+      labelChanged = await buttonRenamed(step, observation, this, signal);
+      if (labelChanged) same = false;
     }
     signal.throwIfAborted();
     this.unverified = same;
@@ -643,10 +664,11 @@ class Guard {
     // Another complete call can arrive in this same model response.
     // Keep its baseline, but never reuse the previous control identities.
     this.observation = { frame, map: null, window: this.activeWindow() };
+    if (labelChanged) return renamed;
     return this.unverified
       ? (local ? uncertainClick : uncertain) +
           (more ? " Remaining actions were skipped." : "")
       : changed;
   }
 }
-module.exports = { Guard, Changed, needsReview, mutates, missedClick };
+module.exports = { Guard, Changed, needsReview, mutates, missedClick, renamed };

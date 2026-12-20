@@ -85,12 +85,12 @@ class Access {
   }
 }
 
-function platformAccess() {
+function platformAccess(warmReader) {
   switch (process.platform) {
     case "darwin":
       return new Access(macAdapter());
     case "win32":
-      return new Access(require("./windows").controlReader(), 4250);
+      return new Access(require("./windows").controlReader(warmReader), 4250);
     case "linux":
       return new Access(require("./linux"), 900);
     default:

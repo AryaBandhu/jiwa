@@ -1,114 +1,68 @@
 <div align="center">
 
-<img src="assets/icon.svg" width="96" alt="Jiwa logo" />
-
-# Jiwa
+<h1><img src="assets/icon.svg" width="46" align="middle" alt="" /> Jiwa</h1>
 
 **Bolo. Jiwa kar dega.**
 
-Control your desktop in **Hindi, English or Hinglish**. Ask Jiwa to open an app, type a note or scroll through a page while you keep your hands free.
+Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Setup.exe)
-[![Download for Mac](https://img.shields.io/badge/Download-Mac%20(Apple%20silicon)-111111?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Mac-AppleSilicon.dmg)
+[![Jiwa v0.9.2 release notes](https://img.shields.io/badge/release-v0.9.2-5365bc?style=flat-square)](releases/v0.9.2.md)
+[![Release downloads](https://img.shields.io/github/downloads/AryaBandhu/jiwa/total?style=flat-square&color=245bb7)](https://github.com/AryaBandhu/jiwa/releases)
+[![GitHub stars](https://img.shields.io/github/stars/AryaBandhu/jiwa?style=flat-square&color=19786c)](https://github.com/AryaBandhu/jiwa/stargazers)
+[![Windows and macOS](https://img.shields.io/badge/OS-Windows%20%2B%20macOS-0e7490?style=flat-square)](#download)
+[![MIT license](https://img.shields.io/badge/license-MIT-475569?style=flat-square)](LICENSE)
 
-<img src="media/jiwa-demo.gif" width="1000" alt="Jiwa responds to Notepad kholo, then types Kal 10 baje team meeting hai into a new note." />
+<img src="media/jiwa-demo.gif" width="840" alt="Jiwa opens Chrome, scrolls, chooses the right Review button, types and saves a trip note, moves the window left, saves a screenshot and opens a tab." />
 
-<sub>Animated demo · Open Notepad and type a meeting reminder in Hinglish · <a href="media/hero.png">Static preview</a></sub>
+<sub>Jiwa v0.9.2 · Scripted commands, real desktop actions</sub>
 
 </div>
 
 ## Download
 
-| Platform | File | Notes |
+[![Download Jiwa for Windows](https://img.shields.io/badge/Download-Windows-125bcb?style=for-the-badge)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Setup.exe)
+[![Download Jiwa for Mac](https://img.shields.io/badge/Download-Mac%20%C2%B7%20Apple%20silicon-282d40?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Mac-AppleSilicon.dmg)
+
+[Windows portable ZIP](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Portable.zip) · [All releases](https://github.com/AryaBandhu/jiwa/releases) · [Installation & permissions](docs/guide.md#first-launch)
+
+<sub>Latest published build · Windows 10/11 x64 (unsigned) · Apple silicon Mac (not notarized)</sub>
+
+## What you can do in v0.9.2
+
+- **Browse** — “Naye tab mein YouTube kholo.” → “Aadha page neeche scroll karo.”
+- **Point and click** — “Review button par mouse le jao.” → “Right wala.” → “Ab ispe click karo.”
+- **Take notes** — “Notepad kholo.” → “Type meeting at ten.”
+- **Arrange windows** — “Chrome aur Notepad side by side laga do.”
+- **Save a screenshot** — “Screenshot lo.” Find the PNG in `Pictures/Jiwa`.
+
+**Ctrl + Space** toggles the floating bar. **Esc** stops the current task. [More commands](releases/v0.9.2.md)
+
+## GitHub stars
+
+<div align="center">
+  <a href="https://github.com/AryaBandhu/jiwa/stargazers"><img src="media/jiwa-stars.svg" width="840" alt="Jiwa reached 307 GitHub stars between 17 and 20 December 2026" /></a>
+</div>
+
+## Set up Jiwa
+
+| 1 · Connect a model | 2 · Enable voice on Windows |
+| --- | --- |
+| [![Connections with the Add API key button](media/connections.png)](media/connections.png) | [![Voice settings with the wake mode and Enable Hey Jiwa button](media/hey-jiwa.png)](media/hey-jiwa.png) |
+| **Connections → Add API key** → **Choose model** | **Voice → Start AI voice after wake** → **Enable “Hey Jiwa”** |
+
+On Mac, use the microphone or type on [Home](media/dashboard-dark.png). [More screenshots](docs/guide.md#screenshots)
+
+## API keys
+
+| Option | Access | Get started |
 | --- | --- | --- |
-| **Windows 10/11** (64-bit) | [Jiwa-Windows-Setup.exe](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Setup.exe) | Installer. Adds Jiwa to the Start menu. |
-| **Windows** (portable) | [Jiwa-Windows-Portable.zip](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Portable.zip) | Unzip anywhere and run `Jiwa.exe`. No install. |
-| **macOS** (Apple silicon) | [Jiwa-Mac-AppleSilicon.dmg](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Mac-AppleSilicon.dmg) | Open the disk image and drag Jiwa to Applications. |
+| Local commands | `Free · No key` | Try “Open Chrome” or “Scroll down”. |
+| Gemini | [Limited free tier](https://ai.google.dev/gemini-api/docs/pricing) | [Google AI Studio](https://aistudio.google.com/apikey) |
+| OpenRouter | [Selected `:free` models](https://openrouter.ai/docs/guides/routing/model-variants/free) | [OpenRouter keys](https://openrouter.ai/keys) |
+| OpenAI | [Paid API](https://openai.com/api/pricing/) | [OpenAI keys](https://platform.openai.com/api-keys) |
 
-All versions are on the [Releases page](https://github.com/AryaBandhu/jiwa/releases).
-
-### What's new in v0.9.0
-
-Save a routine, arrange windows across displays and schedule a reminder or research task. See the [v0.9.0 command guide](releases/v0.9.0.md) for examples, recovery options and privacy settings.
-
-- **Voice commands** recover from a missing speech-end signal in Gemini Live. Jiwa checks the final transcript for corrections and cancellations.
-- **Action checks** look for a change in the selected control. If a plan stops, Jiwa shows how many steps it confirmed.
-- **Tasks** keeps your routines, reminders and background research in one place. Keep Jiwa running for scheduled tasks. Export research as a report or slides, or prepare an email draft for review.
-
-- **Smart mouse** previews a click and returns the pointer to its starting position when you leave the mouse alone. Turn it off under **Voice** to keep the pointer at the target.
-- **Voice follow-ups** understand “thoda aur” after scrolling and “dono ko side by side laga do” after opening two apps.
-- **Window layouts** arrange two to nine windows where space permits. Try “Chrome and Notepad side by side”, “Open Gmail in Edge and Maps in Brave”, “swap sides” or “undo last layout”.
-- On **Mac**, **Control + Space** shows or hides the floating bar. Check **Voice** for shortcut conflicts. Optional double Space still controls the voice session.
-
-### Updates in v0.6.2
-
-- The floating bar appears when you open Jiwa. Its shortcut hint fades after two seconds. Use the **Floating bar** switch in the sidebar or the shortcut shown on Home to show or hide the bar.
-- On Windows, closing Jiwa also removes its taskbar preview. The extra blank preview is gone.
-- Try *“Paint kholo aur usko left side mein laga do”* on Windows. Jiwa can open more installed apps, move the current window and check where it landed. Some apps require more than half the screen.
-- Say *“Close the second tab”* in a supported browser. Jiwa uses the tab’s close button and checks the result. Gemini Live also handles follow-up steps after opening an app.
-
-### Updating Jiwa
-
-The update icon at the top turns yellow when a new version is available. Click it to download the update and follow the progress bar. Finish any active task before restarting. If automatic installation is unavailable, use the download links above. For the portable edition, extract the new ZIP into a fresh folder.
-
-Gemini Live can now play spoken replies. Open **Voice → Play Gemini Live voice replies** to turn them on or off. On Windows, say *“Hey Jiwa, open Chrome”* for a shortcut, or say *“Hey Jiwa”* and wait for **Listening** before giving a longer request.
-
-### First launch
-
-The Windows build is unsigned and the Mac build is not notarized. Check the source and release before opening. On Mac, drag Jiwa into Applications. Voice and desktop control need Microphone, Screen Recording and Accessibility permissions.
-
-## What Jiwa can do
-
-- 🎙️ **Hands-free voice.** Say **"Hey Jiwa"**, **"Hello Jiwa"** or **"Okay Jiwa"**. A soft chime tells you it's listening. Then just talk.
-- 🇮🇳 **Hindi, English, Hinglish.** *"YouTube kholo aur lofi music search karo"* works as well as *"Open YouTube and search lofi music"*. Pick **Hinglish** under Settings → Language and replies come back in Hinglish.
-- 👀 **Sees your screen.** Jiwa looks at what's on screen and finds the right button, link or search box by name.
-- 🖱️ **Named clicks.** Ask for a visible control by name. Jiwa checks the target before clicking and can look again if it moves.
-- 🙌 **Hands-free by default.** Jiwa runs routine actions directly. A label found only in a screenshot needs confirmation. Press **Esc** or **Stop** to interrupt. You can change approval settings in **Connections**.
-- **Workspaces and plans.** Arrange up to nine windows or follow up to eight supported steps in order. See [examples and recovery options](releases/v0.9.0.md).
-- 🧩 **Floating bar.** **Ctrl + Space** is the default shortcut on Windows and Mac. Home shows your active shortcut. Hover over the bar and click **×** to hide it.
-
-## Getting started
-
-1. **Install** Jiwa from the links above and open it.
-2. **Connect an AI.** Go to **Connections → Add API key**. Jiwa works best with **Gemini Live**: get a key from [Google AI Studio](https://aistudio.google.com/apikey), paste it in and choose a Live model. OpenAI, OpenRouter and other providers work too.
-3. **Turn on "Hey Jiwa"** (Windows). Open **Voice**, choose **Start AI voice after wake** and click **Enable "Hey Jiwa"**.
-4. **Talk.** Say *"Hey Jiwa"*, wait for the chime, then for example:
-   - *"YouTube kholo aur Arijit Singh ke songs chalao"*
-   - *"Notepad kholo aur likho: kal meeting 10 baje hai"*
-   - *"Is page ko neeche scroll karo"*
-   - *"Chrome mein naya tab kholo aur weather search karo"*
-
-## Desktop tasks
-
-On Windows, try *“Notepad kholo aur Chrome kholo”*. Jiwa can restore an open window before moving to the next command. Type *“phir Notepad kholo”* during the task to queue a follow-up. **Stop** cancels remaining steps. For YouTube and Google, Jiwa can reuse a Chrome window whose selected tab matches the site.
-
-On Windows and Mac, **Voice → Use Space shortcuts** is optional. Two quick taps can start or stop a live session. One tap mutes or unmutes the microphone while listening. The active app can still receive those spaces. Screen sharing continues while the mic is muted. A Mac with a supported notch can show voice status at the top of the display.
-
-**Connections → Share desktop context with AI** is off by default. When enabled, supported AI requests can include open window titles and up to 12 recent Jiwa actions from the last 30 minutes. This history stays in memory until it expires, you turn the option off or you quit. Window titles may contain sensitive text. This setting is separate from sharing button names.
-
-**Connections → Conversation memory** keeps up to 16 recent requests, short answers and app names locally for 30 minutes in the current session. **Remember after restart** starts an encrypted history for up to seven days. When both this option and desktop sharing are enabled, supported AI requests can include the last three saved exchanges. **Clear memory** removes the local conversation history. Filters skip common sensitive text but can miss private information.
-
-With Gemini Live, try *"Chrome kholo, Connect pe click karo, phir neeche scroll karo."* Name a window for follow-up commands such as *"Chrome ko left side mein laga do"*, *"Chrome minimize karo"* or *"Chrome band kar de"*. If several Chrome windows are open, Jiwa uses the active one, otherwise the one you used last. Closing a window respects its save prompts.
-
-Say *"Desktop dikhao"* or *"Windows D dabao"* to show the desktop. Say *"Screenshot lo"* to save a PNG of the primary screen in **Pictures/Jiwa**. Say *"Screenshot desktop pe save kar do"* for the Desktop or *"Screenshot yahan save karo"* to choose a folder. **Connections → Choose file** selects an existing file. Jiwa remembers one file until you replace it, clear it or quit. **Clear** leaves the file on disk.
-
-For an existing draft, try *"Screenshot lo, is Gmail draft mein attach karo aur send karo."* For a new message, give the full recipient address, subject and message. Sign in to Gmail in your browser first. Jiwa works through the visible browser interface. On Windows the attachment action supports the standard browser Open dialog. With a custom picker or on Mac, select the file yourself.
-
-In hands-free mode Jiwa uploads and sends as soon as you ask, so name the recipient and message clearly. A site can receive the file immediately. A sign-in screen can require your help.
-
-## Screenshots
-
-| Dashboard (dark) | Dashboard (light) |
-| --- | --- |
-| <img src="media/dashboard-dark.png" alt="Jiwa dashboard in dark mode" /> | <img src="media/dashboard-light.png" alt="Jiwa dashboard in light mode" /> |
-
-| Voice settings | Connections |
-| --- | --- |
-| <img src="media/voice.png" alt="Voice settings with Hey Jiwa" /> | <img src="media/connections.png" alt="AI connections" /> |
-
-| Floating bar | Status cards |
-| --- | --- |
-| <img src="media/floating-bar.png" alt="Floating bar while clicking" /> | <img src="media/card-listening.png" alt="Listening card" /><br /><img src="media/card-done.png" alt="Done card" /> |
+- Free quotas vary by model. Check pricing before starting live voice.
+- For OpenRouter, choose a model with image and tool support.
 
 ## Privacy and safety
 
@@ -122,18 +76,24 @@ In hands-free mode Jiwa uploads and sends as soon as you ask, so name the recipi
 
 ## Build from source
 
-You need [Node.js 22.13+](https://nodejs.org) and Git.
+You need [Node.js 22.13+](https://nodejs.org/) and Git.
 
 ```bash
 git clone https://github.com/AryaBandhu/jiwa.git
 cd jiwa
 npm ci
-npm start            # run Jiwa in development
-npm test             # run the tests
+npm start                    # run Jiwa in development
+npm test                     # run the tests
 npx electron-builder --win   # build the Windows installer into dist/
 ```
 
-See [Testing Jiwa](TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.0` starts the [Windows and Mac release workflow](.github/workflows/release.yml).
+See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.2` starts the [Windows and Mac release workflow](https://github.com/AryaBandhu/jiwa/blob/main/.github/workflows/release.yml).
+
+<div align="center">
+
+[![Download latest release](https://img.shields.io/badge/Download%20Jiwa-Latest%20release-19786c?style=for-the-badge)](https://github.com/AryaBandhu/jiwa/releases/latest)
+
+</div>
 
 ---
 
@@ -143,6 +103,6 @@ See [Testing Jiwa](TESTING.md) for the test data and desktop checks. Build the M
 
 Follow us on Instagram: [**@aru_code**](https://www.instagram.com/aru_code/) · [**@yashudeveloper**](https://www.instagram.com/yashudeveloper/)
 
-<sub>Released under the [MIT License](LICENSE).</sub>
+<sub>Released under the [MIT License](https://github.com/AryaBandhu/jiwa/blob/main/LICENSE).</sub>
 
 </div>

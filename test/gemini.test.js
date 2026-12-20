@@ -1888,3 +1888,74 @@ test("a phonetic launch hint requires an independent matching open and consumes 
     assert.deepEqual(actions, first?.text === "chrome" ? [[first]] : []);
   }
 });
+
+function browserSession(t) {
+  const tasks = [],
+    chimes = [];
+  const { bot, actions } = setup(t, "gemini", {
+    desktopRequest: (text) => {
+      const direct =
+        require("../app/task-plan").planRequest(text, "win32") ||
+        require("../app/desktop-voice").desktopRequest(text, "win32");
+      if (direct) return direct;
+      const step = require("../app/commands").local(text, "auto", "win32");
+      if (step?.action === "scroll") return { kind: "scroll", dy: step.dy };
+    },
+    performDesktop: async (task) => {
+      tasks.push(task);
+      return "Done";
+    },
+    acknowledge: () => chimes.push(true),
+  });
+  return { bot, actions, tasks, chimes };
+}
+test("local browser commands finish at end of speech, once, even with delayed provider packets", async (t) => {
+  const { bot, actions, tasks, chimes } = browserSession(t);
+  await start(bot);
+  bot.streaming = true;
+  bot.screen.previous = blue;
+  for (const [i, phrase] of [
+    "NetApp call low.",
+    "scroll card",
+    "naye tab mein jaake youtube kholo",
+  ].entries()) {
+    await bot.receive({ started: true });
+    await bot.receive({ spoken: true, transcript: phrase });
+    assert.equal(tasks.length, i);
+    await bot.receive({ spoken: true, ended: true });
+    assert.equal(tasks.length, i + 1);
+    await bot.receive({ spoken: true, ended: true });
+    await bot.receive({
+      calls: [desktopCall("late" + i, { action: "scroll", dy: -600 })],
+    });
+    await bot.receive({ done: true });
+    assert.equal(bot.turn, null);
+    assert.equal(chimes.length, i + 1);
+  }
+  assert.deepEqual(actions, []);
+  assert.deepEqual(
+    tasks.map((t) => t.kind),
+    ["new_tab", "scroll", "new_tab"],
+  );
+  assert.equal(tasks[1].dy, 600);
+  assert.equal(tasks[2].destination.site, "youtube");
+});
+test("a correction, interruption or new request cancels a settling browser command", async (t) => {
+  for (const correction of [
+    { spoken: true, transcript: " mat kholo" },
+    { interrupted: true },
+    { started: true },
+  ]) {
+    const { bot, actions, tasks, chimes } = browserSession(t);
+    await start(bot);
+    bot.streaming = true;
+    bot.screen.previous = blue;
+    await bot.receive({ started: true });
+    await bot.receive({ spoken: true, transcript: "naye tab khol lo" });
+    const ending = bot.receive({ spoken: true, ended: true });
+    await bot.receive(correction);
+    await ending;
+    await bot.receive({ done: true });
+    assert.deepEqual([...tasks, ...actions, ...chimes], []);
+  }
+});

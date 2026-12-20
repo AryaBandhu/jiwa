@@ -1,5 +1,6 @@
 const { createHash } = require("node:crypto");
-const { hit } = require("./controls/map");
+const { hit, labelText } = require("./controls/map");
+const { mediaName } = require("./controls/spoken");
 const { named } = require("./controls/cost");
 
 // Per utterance only. Keep neither clipboard contents nor the user's text.
@@ -68,9 +69,9 @@ function semantic(label) {
     unmute: "mute",
     subscribe: "unsubscribe",
   };
-  const name = String(label)
-    .toLowerCase()
-    .replace(/ button$/, "");
+  const name =
+    mediaName(String(label)) ||
+    labelText(String(label)).replace(/ button$/, "");
   return Object.hasOwn(pairs, name) ? pairs[name] : undefined;
 }
 function expectation(step, observation, items) {
@@ -87,6 +88,23 @@ function expectation(step, observation, items) {
   if (step.action !== "click") return;
   const old = hit(items, step.x, step.y);
   const control = old?.target?.control;
+  if (
+    step.media &&
+    old?.role === "button" &&
+    old.target.window &&
+    control?.id &&
+    mediaName(old.name) === step.media &&
+    semantic(step.media)
+  ) {
+    return {
+      kind: "media",
+      name: semantic(step.media),
+      id: control.id,
+      window: old.target.window,
+      x: old.x,
+      y: old.y,
+    };
+  }
   const selected = control?.selected;
   if (
     typeof selected === "boolean" &&
@@ -112,11 +130,7 @@ function expectation(step, observation, items) {
   // A named Connect button may retain a device name or change to a
   // bare status. A spinner, a nearby status label or a different window
   // must not confirm a click.
-  const button = (name) =>
-    String(name)
-      .trim()
-      .toLowerCase()
-      .replace(/ button$/, "");
+  const button = (name) => labelText(String(name)).replace(/ button$/, "");
   const from = button(old?.name);
   if (
     old?.role === "button" &&
@@ -145,12 +159,55 @@ function expectation(step, observation, items) {
       y: step.y,
     };
 }
+// A small button may change its accessible label without a perceptible
+// change in the captured image. Report just that change, never completion
+// of a transaction, a known goal, or a subsequent step.
+async function buttonRenamed(step, observation, guard, signal) {
+  if (
+    !step.ordinalOnly ||
+    step.action !== "click" ||
+    step.goal ||
+    step.effect ||
+    !step.target ||
+    named(step.target) ||
+    semantic(step.target) ||
+    !observation.window ||
+    observation.window !== guard.activeWindow()
+  )
+    return false;
+  const old = hit((await observation.map) || [], step.x, step.y);
+  if (
+    old?.role !== "button" ||
+    !old.target?.control?.id ||
+    !old.target.window ||
+    old.name !== step.target
+  )
+    return false;
+  signal.throwIfAborted();
+  const items = await guard.map();
+  signal.throwIfAborted();
+  if (!items?.length || observation.window !== guard.activeWindow())
+    return false;
+  const same = items.filter(
+    (c) =>
+      c.target?.window === old.target.window &&
+      c.target.control?.id === old.target.control.id,
+  );
+  if (same.length !== 1) return false;
+  const current = same[0];
+  return (
+    current.role === "button" &&
+    !!current.name &&
+    hit(items, step.x, step.y) === current &&
+    labelText(current.name) !== labelText(old.name)
+  );
+}
 function proves(goal, items) {
   if (!goal || !items?.length) return false;
   const same = items.filter(
     (c) => !goal.window || c.target?.window === goal.window,
   );
-  if (goal.kind === "connection") {
+  if (goal.kind === "connection" || goal.kind === "media") {
     const candidates = same.filter(
       (c) =>
         c.role === "button" &&
@@ -159,10 +216,9 @@ function proves(goal, items) {
         Math.abs(c.y - goal.y) < 50,
     );
     if (candidates.length !== 1) return false;
-    const label = candidates[0].name
-      .trim()
-      .toLowerCase()
-      .replace(/ button$/, "");
+    if (goal.kind === "media")
+      return mediaName(candidates[0].name) === goal.name;
+    const label = labelText(candidates[0].name).replace(/ button$/, "");
     return ["connected", "disconnect"].some(
       (name) => label === name || label === goal.prefix + name,
     );
@@ -203,7 +259,8 @@ function proves(goal, items) {
   return (
     same.filter(
       (c) =>
-        c.name.toLowerCase().replace(/ button$/, "") === goal.name &&
+        (mediaName(c.name) || labelText(c.name).replace(/ button$/, "")) ===
+          goal.name &&
         Math.abs(c.x - goal.x) < 60 &&
         Math.abs(c.y - goal.y) < 50,
     ).length === 1
@@ -256,4 +313,5 @@ module.exports = {
   semantic,
   proves,
   verifyGoal,
+  buttonRenamed,
 };

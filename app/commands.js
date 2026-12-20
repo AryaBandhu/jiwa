@@ -250,17 +250,8 @@ function local(input, language, platform = process.platform) {
     if (arrow) return { action: "press", text: arrows[arrow[1]] };
   }
   const text = spoken(input);
-  // Live dictation often switches scripts within a single Hindi/English
-  // command. Accept a complete direction only, never quoted or chained text.
-  const wheel =
-    /^(?:(?:scroll|स्क्रॉल|स्क्रोल) (down|up|neeche|niche|upar|डाउन|अप|नीचे|ऊपर)|(down|up|neeche|niche|upar|डाउन|अप|नीचे|ऊपर) (?:scroll|स्क्रॉल|स्क्रोल))(?: (?:karo|kar do|kar de|करो|कर दो|कर दे))?$/u.exec(
-      text.replace(/[।.!?]+$/u, ""),
-    );
-  if (wheel)
-    return {
-      action: "scroll",
-      dy: /^(?:up|upar|अप|ऊपर)$/u.test(wheel[1] || wheel[2]) ? -600 : 600,
-    };
+  const wheel = require("./browser-voice").wheelCommand(text);
+  if (wheel) return wheel;
   if (platform === "win32" || platform === "darwin") {
     const tab = tabCommand(text);
     if (tab) return tab;
@@ -358,7 +349,7 @@ function declinedAction(input) {
     /(?:^|[,; ]+)(?:type|likho|लिखो|write|dictate)\s/iu,
   )[0];
   if (
-    /(?:^|[\s,;])(?:don't|don’t|do not|never|not|mat|nahi|nahin|मत|नहीं)\s+(?:open|launch|start|close|click|play|send|share|post|pay|buy|publish|attach|schedule|remember|research|resume|run|arrange|delete|search|minimi[sz]e|move|split|tile|turn|activate|enable|disable|kholo|karo|kar|chalao|lagao|bhejo|खोलो|करो|भेजो)(?:\s|$)/iu.test(
+    /(?:^|[\s,;])(?:don['’]?t|do not|never|not|mat|nahi|nahin|मत|नहीं)\s+(?:open|launch|start|close|click|hover|play|pause|mute|unmute|reload|refresh|scroll|send|share|post|pay|buy|publish|attach|schedule|remember|research|resume|run|arrange|delete|search|minimi[sz]e|move|split|tile|turn|activate|enable|disable|kholo|khol|kholna|karo|kar|chalao|lagao|bhejo|खोलो|करो|भेजो|खोलना|चलाओ|क्लिक|स्क्रॉल|म्यूट|रीलोड|रिफ्रेश)(?:\s|$)/iu.test(
       clauses,
     )
   )
@@ -401,7 +392,7 @@ class LocalCommands {
   complete(input, language) {
     const step = this.peek(input, language);
     return (
-      ["scroll", "undo", "swap"].includes(
+      ["scroll", "undo", "swap", "new_tab", "browser_control"].includes(
         require("./desktop-voice").desktopRequest(input)?.kind,
       ) ||
       ["open", "scroll", "snap_left", "snap_right"].includes(step?.action) ||
@@ -413,6 +404,16 @@ class LocalCommands {
   }
   peek(input, language = "auto") {
     const previous = this.previous;
+    // Reuse only a recent, successful scroll, and only if the speaker
+    // explicitly asks for another scroll. Never replay "again" on its own.
+    if (
+      previous &&
+      this.now() - previous.at < 15000 &&
+      /^(?:scroll (?:again|once more|one more time)|(?:ek baar aur|phir se|fir se|एक बार और|फिर से) (?:scroll|स्क्रॉल)(?: karo| kar do| करो| कर दो)?)$/u.test(
+        spoken(input).replace(/।$/u, ""),
+      )
+    )
+      return { action: "scroll", dy: previous.dy };
     if (
       previous &&
       this.now() - previous.at < 15000 &&
@@ -428,8 +429,17 @@ class LocalCommands {
     return local(input, language);
   }
   completed(step) {
-    if (step.action === "scroll" && step.dy)
-      this.previous = { at: this.now(), direction: Math.sign(step.dy) };
+    if (
+      step.action === "scroll" &&
+      Number.isInteger(step.dy) &&
+      step.dy &&
+      Math.abs(step.dy) <= 3000
+    )
+      this.previous = {
+        at: this.now(),
+        direction: Math.sign(step.dy),
+        dy: step.dy,
+      };
   }
 }
 const actions = [

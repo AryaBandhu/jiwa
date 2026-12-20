@@ -84,8 +84,8 @@
       <section id="home">
         <div class="center">
           <div id="wave"></div>
-          <h1 id="state">What can I do for you?</h1>
-          <p id="hint">Type a command or use the microphone.</p>
+          <h1 id="state">What shall we do today?</h1>
+          <p id="hint">Speak naturally or type a task.</p>
           <div id="taskPlan" hidden role="status" aria-live="polite">
             <div>
               <strong id="planIndex"></strong><span id="planAction"></span>
@@ -100,7 +100,7 @@
           <form>
             <input
               id="prompt"
-              placeholder="Ask Jiwa…"
+              placeholder="Tell Jiwa what to do…"
               aria-label="Command"
               maxlength="5000"
               autocomplete="off"
@@ -116,10 +116,10 @@
             </button>
           </form>
           <div class="examples">
-            <button data-text="Notepad kholo">Open Notepad</button
-            ><button data-text="show numbers">Show numbers</button
+            <button data-text="Notepad kholo">Take a note</button
+            ><button data-text="show numbers">Show controls</button
             ><button data-text="YouTube par AI tutorials search karo">
-              Search YouTube
+              Find a video
             </button>
           </div>
           <button class="wake" data-start data-windows>
@@ -161,14 +161,14 @@
         <article id="pointerCard">
           <label><input type="checkbox" id="smartMouse" /> Smart mouse</label>
           <p>
-            Preview the click, then return the pointer to where you left it.
-            Move the mouse to take over. When a named control is missing, Jiwa
-            can check its English label locally at 2× zoom. A match based only
+            Watch the pointer move to a named button. After a click, it returns
+            to where it started. Move the mouse to take over. Jiwa can also
+            check English labels at 2× zoom on this device. A match based only
             on a screenshot requires confirmation.
           </p>
           <p>
-            Try “Click the second tab”, “Open YouTube, Gmail and Paint in a
-            grid”, “Swap sides” or “Undo last layout”.
+            Try “Move the mouse to Save”, then “Click it”. If two buttons match,
+            say “the right one” or “right wala”.
           </p>
         </article>
         <article id="spaceCard">

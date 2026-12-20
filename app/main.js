@@ -108,6 +108,7 @@ const {
   Changed,
   needsReview,
   missedClick,
+  renamed,
 } = require("./controls/guard");
 const { humanPath, settleBeforeClick, wheelPath } = require("./motion");
 const { Answer } = require("./controls/answer");
@@ -116,6 +117,7 @@ const {
   browserName,
   closeTabs,
   openTab,
+  navigateTab,
   moveTabPointer,
 } = require("./browser-tabs");
 const { checkOpened, knownWindow, matchesApp } = require("./open-check");
@@ -149,6 +151,7 @@ const { Layouts, layoutArea } = require("./layout");
 const { desktopRequest: basicDesktop } = require("./desktop-voice");
 const { planRequest, heading, uncertain, resumable } = require("./task-plan");
 const { identify, closeVision } = require("./visual-target");
+const { glide, track, pageWheel, clickReload } = require("./pointer-tracking");
 const { ContextMemory } = require("./context-memory");
 const memory = new ContextMemory();
 const { Attempts, Progress, semantic } = require("./evidence");
@@ -165,7 +168,9 @@ function rememberLaunch(name) {
   } else lastLaunch = undefined;
 }
 const studio = new Studio();
+const choice = new (require("./control-choice").ControlChoice)();
 const desktopRequest = (text) =>
+  choice.match(text) ||
   studio.parse(text) ||
   studio.prefer(planRequest(text) || basicDesktop(text), text);
 let planProgress,
@@ -497,7 +502,7 @@ const shared = () => {
 };
 const apiKey = () => readKey(provider(), config, safeStorage, providerEnv);
 const guard = new Guard({
-  access: platformAccess(),
+  access: platformAccess(tabReader),
   bounds: () => {
     if (
       compositor ||
@@ -1254,13 +1259,14 @@ function cancel() {
   if (planProgress) showPlan(null);
   memoryInput = "";
   // Whisper interrupts at speech onset, before we know the next command.
-  guard.reset(numbers.active);
+  guard.reset(numbers.active || !!choice.task);
   disarm();
   epoch++;
   ui("cancel");
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  choice.clear();
   lastLaunch = undefined;
   pendingPlan = null;
   tabReader?.stop();
@@ -1298,6 +1304,7 @@ function listeningTip() {
     : tr("Opensky · Listening");
 }
 function finish(message, kind = "done") {
+  choice.finish();
   // Hands-free: the model already heard that nothing changed and answered.
   if (planProgress?.stopped && /^Stopped at/.test(message)) kind = "note";
   else if (
@@ -1319,7 +1326,7 @@ function finish(message, kind = "done") {
     studio.learn(memoryInput);
   if (memoryInput) memory.record(memoryInput, message, kind);
   memoryInput = "";
-  guard.reset(numbers.active);
+  guard.reset(numbers.active || !!choice.task);
   visibility?.restore();
   presence?.setToolTip(voice ? listeningTip() : "Jiwa");
   disarm();
@@ -1535,6 +1542,7 @@ function doing({ action, text }) {
   if (action === "select_file") return "Selecting file";
   if (action === "close_tab") return "Closing browser tab";
   if (action === "new_tab") return "Opening a browser tab";
+  if (action === "browser_reload") return "Checking the browser Reload button";
   if (action === "minimize_all") return "Minimizing app windows";
   if (action === "save_screenshot") return "Saving screenshot";
   if (action === "attach_file") return "Checking attachment";
@@ -1581,6 +1589,8 @@ function spokenDesktop(text) {
 }
 async function performDesktop(task) {
   const token = epoch;
+  if (!choice.accept(task))
+    return "That selection expired. Which control should I use?";
   if (task.kind === "studio") {
     memoryInput = "";
     pendingPlan = null;
@@ -1717,6 +1727,19 @@ async function performSingle(task) {
   shortcuts.reset();
   numbers.clear();
   if (task.kind === "clarify") return task.message;
+  if (task.kind === "calculation") {
+    // Compute locally. Do not use the current contents of a calculator
+    // window, which may contain unfinished work from another calculation.
+    const answer = task.expression + " = " + task.result;
+    if (task.show) {
+      const result = await performSingle({
+        kind: "local",
+        step: { action: "open", text: "calculator" },
+      });
+      if (uncertain(result)) return answer + ". " + result;
+    }
+    return answer;
+  }
   if (task.kind === "local") {
     const step = { ...task.step };
     if (step.action === "scroll")
@@ -1728,10 +1751,48 @@ async function performSingle(task) {
   }
   if (task.kind === "new_tab" || task.kind === "minimize_all") {
     acted = true;
-    return runBatch([{ action: task.kind, browser: task.browser }], true);
+    return runBatch(
+      [
+        {
+          action: task.kind,
+          browser: task.browser,
+          destination: task.destination,
+        },
+      ],
+      true,
+    );
+  }
+  if (task.kind === "browser_control") {
+    if (!browserName(frontApp()?.id)) return "Which browser should I use?";
+    if (task.op === "reload") {
+      acted = true;
+      return runBatch([{ action: "browser_reload" }], true);
+    }
+    if (!["play", "pause", "mute", "unmute"].includes(task.op))
+      return "Which player control should I use?";
+    task = {
+      kind: "target",
+      gesture: "click",
+      label: task.op,
+      goal: true,
+      media: true,
+    };
   }
   if (task.kind === "scroll") {
-    const step = { action: "scroll", dy: task.dy };
+    const step = {
+      action: "scroll",
+      dy:
+        task.pages == null
+          ? task.dy
+          : pageWheel(
+              task.pages,
+              Math.max(
+                120,
+                (driver.activeHeight?.() || primary().workArea.height) -
+                  (browserName(frontApp()?.id) ? 130 : 0),
+              ),
+            ),
+    };
     if (planProgress?.running) {
       const expected = guard.activeWindow();
       acted = true;
@@ -1755,13 +1816,17 @@ async function performSingle(task) {
   if (task.kind === "target") {
     // Resolve a unique accessible name locally. Never fall back to a blind
     // click at the old cursor position when that name is missing.
+    const hover = task.gesture === "move";
     const step = {
-      action: task.gesture,
+      action: hover ? "click" : task.gesture,
       target: task.label,
       goal: !!task.goal,
     };
     validate([step]);
     if (!step.target) throw Error("Name the control to click.");
+    // Only a user-originated hover may be resolved by name. Tool moves
+    // still require validated coordinates.
+    if (hover) step.action = "move";
     acted = true;
     try {
       const expected = guard.activeWindow();
@@ -1776,17 +1841,33 @@ async function performSingle(task) {
           stepNote,
           expected,
         );
-        satisfied = found === null && task.desired != null;
+        satisfied = found === null && (task.desired != null || task.media);
+        if (hover && found) return { ...found, namedHover: true };
         return found;
       });
+      if (satisfied && task.media)
+        return "The player is already in that state.";
       if (satisfied) return task.desired ? "Already on." : "Already off.";
+      if (hover) return result || "Pointer placed on the requested control.";
       if (guard.unverified || guard.unverifiedClick)
         return "I couldn't confirm a visible change after the click.";
+      if (result === renamed) return result;
       if (result && !result.startsWith("The screen changed."))
         return "I couldn't verify that control. Which button should I use?";
       return tr("Done");
     } catch (error) {
       if (stoppedByPerson(error)) throw error;
+      if (
+        error.code === "AMBIGUOUS_CONTROL" &&
+        token === epoch &&
+        !planProgress?.running
+      ) {
+        if (choice.offer(task, error.choices)) return error.message;
+      }
+      if (error.code === "STALE_CONTROL_CHOICES")
+        return "The controls changed. Which one should I use?";
+      if (task.media)
+        return "I couldn't verify that player control. Can you show the video controls?";
       return "I couldn't verify that control. Which button should I use?";
     }
   }
@@ -2054,7 +2135,8 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
           }
         }
       }
-      const tabAction = a === "close_tab" || a === "new_tab";
+      const tabAction =
+        a === "close_tab" || a === "new_tab" || a === "browser_reload";
       const tabWindow = tabAction && driver.active?.();
       const browser = tabAction && browserName(frontApp()?.id);
       if (tabAction && (!browser || (s.browser && s.browser !== browser)))
@@ -2141,7 +2223,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
             throw new Changed(tr("Paused · The target changed. Ask again."));
         }
       };
-      const before =
+      let before =
         localOnly &&
         !(
           hub &&
@@ -2166,12 +2248,19 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
                 s.visualOnly === true ||
                 (!!resolveStep && reviewMode() !== "never") ||
                 askNext,
-              usePointer: process.platform === "win32",
+              usePointer:
+                process.platform === "win32" ||
+                (mac &&
+                  !!resolveStep &&
+                  config.smartMouse !== false &&
+                  !!s.target),
             });
       if (token !== epoch) throw Error("Cancelled");
       approved = !!before.reviewed;
       // The guard looked again and found the named control somewhere else.
       if (before.step) s = before.step;
+      const hover = !!resolveStep && a === "move" && s.namedHover === true;
+      if (hover) before = await guard.bindHover(s);
       if (!a.includes("click")) claim();
       const verify = async () => {
         if (localOnly) return;
@@ -2197,6 +2286,9 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         const access = mac ? platformAccess() : null;
         const tabHome = last;
         try {
+          // The floating bar can cover + or a tab's close control before
+          // the first hit test, long before move() gets a point to check.
+          if (visibility.park()) await delay(40);
           const context = {
             reader: tabReader || {
               read: (probe, header) =>
@@ -2226,7 +2318,37 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
               driver.click(last, "left", 1);
             },
           };
-          if (a === "new_tab") {
+          if (a === "browser_reload") result = await clickReload(context);
+          else if (a === "new_tab") {
+            if (s.destination) {
+              context.opened = async (view) => {
+                let field;
+                const bound = async () => {
+                  await ensure();
+                  if (!mac && (!field || driver.focusedControl() !== field))
+                    throw Error(
+                      "The address field changed. Navigation stopped.",
+                    );
+                };
+                return navigateTab(view, s.destination, {
+                  reader: context.reader,
+                  check: ensure,
+                  type: (url) =>
+                    ownKeys(async () => {
+                      if (!mac) field = driver.focusedControl();
+                      for (let i = 0; i < url.length; i += 16) {
+                        await bound();
+                        driver.type(url.slice(i, i + 16));
+                      }
+                    }),
+                  enter: () =>
+                    ownKeys(async () => {
+                      await bound();
+                      driver.press("enter");
+                    }),
+                });
+              };
+            }
             if (launched) {
               await delay(220);
               await ensure();
@@ -2239,7 +2361,9 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
                   first.tabs[0].name,
                 )
               )
-                return "New tab opened";
+                return context.opened
+                  ? await context.opened(first)
+                  : "New tab opened";
             }
             result = await openTab(context);
           } else result = await closeTabs(s, context);
@@ -2527,7 +2651,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
       if (mac && !systemPreferences.isTrustedAccessibilityClient(false))
         throw Error("Allow Accessibility in Settings to control apps.");
       if (s.x != null && (a === "move" || pointerInput)) {
-        const p = {
+        const aimPoint = (s) => ({
           x:
             bounds.x +
             Math.min(bounds.width - 1, Math.round((s.x * bounds.width) / 1000)),
@@ -2537,7 +2661,8 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
               bounds.height - 1,
               Math.round((s.y * bounds.height) / 1000),
             ),
-        };
+        });
+        const p = aimPoint(s);
         const start = last;
         const windows = process.platform === "win32";
         const smart =
@@ -2547,7 +2672,66 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
           (p.x !== start.x || p.y !== start.y);
         if ((windows || mac) && driver.pressing?.())
           throw Error("Paused · You took control");
-        if (smart) {
+        if (
+          (windows || mac) &&
+          (hover ||
+            (config.smartMouse !== false &&
+              resolveStep &&
+              !retargeted &&
+              before.target &&
+              a.includes("click") &&
+              !localOnly))
+        ) {
+          // Only glide to a verified control. Re-evaluate the same identity
+          // after each move, even if a tooltip or layout shift covered it.
+          const locked = guard.observation?.window;
+          const ensure = async () => {
+            signal.throwIfAborted();
+            const current = await check();
+            if (
+              driver.pressing?.() ||
+              (locked && guard.activeWindow() !== locked)
+            )
+              throw Error("Paused · You took control");
+            return current;
+          };
+          if (!hover) home = start;
+          const updated = await track(guard, before, s, {
+            check: ensure,
+            point: () => (windows ? screen.dipToScreenPoint(last) : undefined),
+            travel: async (step) => {
+              const end = aimPoint(step);
+              if (visibility.park(end)) await delay(35);
+              await glide(last, end, {
+                slow: !!config.slow,
+                check: ensure,
+                move: async (point) => {
+                  last = point;
+                  await driver.move(
+                    mac ? point : screen.dipToScreenPoint(point),
+                  );
+                },
+              });
+              const at = await ensure();
+              if (windows)
+                alignWindowsPointer(last, at, screen, driver.move, mode);
+            },
+          });
+          s = updated.step;
+          before = updated.before;
+          if (hover) {
+            await guard.recheck(
+              before,
+              s,
+              windows ? screen.dipToScreenPoint(last) : undefined,
+            );
+            const at = await ensure();
+            if (at.x !== last.x || at.y !== last.y)
+              throw Error("Paused · You took control");
+            if (!planProgress?.running && token === epoch)
+              choice.remember(before.target, at);
+          }
+        } else if (smart) {
           // Animate only the overlay. The physical pointer stays with the user
           // until the verified click and skips intermediate hover targets.
           if (overlay && !overlay.isDestroyed() && !overlay.isVisible()) {
@@ -2606,7 +2790,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
             );
           }
         }
-        if (a.includes("click"))
+        if (a.includes("click") && !before.target)
           await delay(smart ? 25 : windows ? settleBeforeClick() : 15);
         if (
           a.includes("click") ||
@@ -2790,7 +2974,14 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         }
       }
       if (a === "type") guard.wrote(s.text);
-      if (!localOnly) await delay(config.slow ? 250 : 55);
+      // The click pulse already waited for a paint. For a named control,
+      // after() also polls for the requested state. Avoid a second fixed
+      // wait before starting those checks.
+      if (
+        !localOnly &&
+        !(resolveStep && inputSent && before.target && a.includes("click"))
+      )
+        await delay(config.slow ? 250 : 55);
       await verify();
       changedStreak = 0;
       askNext = false;
@@ -3029,7 +3220,7 @@ function connect(voiceSession = false) {
       languageInstructions(config.language),
       !linux &&
         Client === Gemini &&
-        "For a new browser tab, minimizing all windows, arranging apps or websites, swapping sides or undoing a layout, call desktop once with a wait step. Jiwa handles these requests from the user's transcript. For multi-step work check one result before acting on the next. Do not announce success before the desktop result. If the result is uncertain, say so and never repeat an uncertain click.",
+        "For short spoken requests to open a new tab, scroll, control a video, hover on a named button, minimize windows, arrange apps or websites, swap sides or undo a layout, call desktop once with a wait step. Jiwa resolves supported commands locally from the final transcript. A hover only moves the pointer. Never turn it into a click. For multi-step work check one result before acting on the next. Do not announce success before the desktop result. If the result is uncertain, say so and never repeat an uncertain click.",
       reviewMode() === "never" && handsFree,
       config.preferences,
     ]

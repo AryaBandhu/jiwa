@@ -1,6 +1,13 @@
 const { LabelPool, matchLabel } = require("./pointing");
-const { findLabel, cleanName, hit } = require("./controls/map");
+const { findLabel, cleanName, hit, labelText } = require("./controls/map");
+const {
+  spokenControl,
+  mediaControl,
+  choose,
+  verifyChoices,
+} = require("./controls/spoken");
 const { semantic } = require("./evidence");
+const { hoveredControl } = require("./control-choice");
 let pool;
 function closeVision() {
   pool?.close();
@@ -84,16 +91,34 @@ async function identify(guard, task, step, check, smart, note, expected) {
     await guard.observe(frame);
     const items = (await guard.observation?.map) || [];
     same();
-    if (task.desired != null || task.alias) {
+    if (task.media) {
+      const match = mediaControl(items, task);
+      const item = match?.item;
+      if (item && hit(items, item.x, item.y) === item) {
+        await check();
+        same();
+        await guard.select(item);
+        same();
+        if (match.satisfied) return null;
+        return {
+          ...step,
+          target: item.name,
+          x: item.x,
+          y: item.y,
+          ordinalOnly: true,
+          media: task.label,
+          goal: true,
+        };
+      }
+    } else if (task.desired != null || task.alias) {
       const matches = items.filter(
         (c) =>
           (task.alias
             ? ["button", "menuitem"]
             : ["switch", "checkbox"]
-          ).includes(c.role) && c.name.toLowerCase() === task.label,
+          ).includes(c.role) && labelText(c.name) === task.label,
       );
-      if (matches.length > 1) throw Error("Multiple controls have that name.");
-      const item = matches[0];
+      const item = choose(matches, task.position, task.choices);
       if (item && hit(items, item.x, item.y) === item) {
         const state = item.target.control.selected;
         if (!task.alias && typeof state !== "boolean")
@@ -115,9 +140,11 @@ async function identify(guard, task, step, check, smart, note, expected) {
         ? items.filter((c) => findLabel([c], { label: task.filter }))
         : items;
       const cards = ordered(candidates, task.role);
-      const item = (
-        task.video ? cards.filter((c) => videoTitle(c.name)) : cards
-      ).at(task.ordinal);
+      const eligible = task.video
+        ? cards.filter((c) => videoTitle(c.name))
+        : cards;
+      verifyChoices(eligible, task.choices);
+      const item = eligible.at(task.ordinal);
       if (item && hit(items, item.x, item.y) === item) {
         await guard.select(item);
         same();
@@ -132,16 +159,57 @@ async function identify(guard, task, step, check, smart, note, expected) {
         };
       }
     } else {
-      if (findLabel(items, { label: step.target })) return step;
-      if (items.some((c) => findLabel([c], { label: step.target })))
-        throw Error("Multiple controls have that name.");
-      if (!smart) return step;
-      if (pass) {
+      const item = task.anchor
+        ? hoveredControl(items, task.anchor, await check())
+        : spokenControl(items, task, smart);
+      if (task.anchor) {
+        same();
+        if (!(await guard.access.run("matches", item.target)))
+          throw Error("The hovered control is no longer available.");
+      }
+      if (item) {
+        if (hit(items, item.x, item.y) !== item)
+          throw Error("The control is covered. No input was sent.");
+        // Bind this name to the native control before moving the cursor.
+        // Rechecking a corrected name must not pick another identically
+        // labelled control if the list moves while the pointer travels.
+        await check();
+        same();
+        await guard.select(item);
+        same();
+        return {
+          ...step,
+          target: item.name,
+          x: item.x,
+          y: item.y,
+          ordinalOnly: true,
+          // Preserve the caller's goal choice for an exact name. A corrected
+          // spelling such as "konekt" gains its goal only after resolution.
+          ...(step.action === "click" &&
+          semantic(item.name) &&
+          (task.anchor || !semantic(task.label))
+            ? { goal: true }
+            : {}),
+        };
+      }
+      // OCR cannot prove a position relative to other native controls.
+      // Never turn a missing hover target into movement to a default point.
+      const needsItem =
+        task.role ||
+        task.position ||
+        task.choices !== undefined ||
+        step.action === "move";
+      if (!smart && !needsItem) return step;
+      if (pass && smart && !task.position && task.choices === undefined) {
         note("Checking the label at 2× zoom");
         const point = await zoomTarget(frame, step.target, signal);
         await check();
         same();
-        if (!point) return step;
+        if (!point) {
+          if (needsItem)
+            throw Error("Could not uniquely identify that control.");
+          return step;
+        }
         // Never override a different accessible control with a pixel guess.
         if (
           items.some(

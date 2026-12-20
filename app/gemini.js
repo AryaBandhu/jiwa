@@ -20,6 +20,47 @@ const frameInterval = 1000;
 const failedStep =
   /^(?:That request|The \w+ step) did not work:|Another application is in front|could not verify|not in front/i;
 
+// Live normally sends deltas. A resumed stream can also send a cumulative
+// transcript. Keep literal dictation intact, especially repeated words.
+function joinSpeech(previous, chunk) {
+  if (
+    !previous ||
+    /^(?:type|write|dictate|likho|लिखो)(?:\s|$)/iu.test(previous)
+  )
+    return (previous || "") + chunk;
+  const head = previous.trim(),
+    next = chunk.trimStart();
+  if (
+    head &&
+    (next === head || next.toLowerCase().startsWith(head.toLowerCase() + " "))
+  )
+    return next;
+  if (/\s$/u.test(previous) || /^\s/u.test(chunk)) return previous + chunk;
+  // Some providers omit the space between complete words. Never add one
+  // inside an arbitrary name, dictated value or partial word.
+  if (
+    /^(?:mat|nahi|nahin|don't|don’t|do not|and|then|aur|phir|मत|नहीं|और|फिर)(?:\s|$)/iu.test(
+      next,
+    ) ||
+    (/(?:^|\s)(?:scroll|new|naya|naye|tab|khol|kar|स्क्रॉल|नया|नए|टैब|खोल|कर)$/iu.test(
+      head,
+    ) &&
+      /^(?:up|down|upar|neeche|tab|khol|kholo|kar|karo|lo|do|ऊपर|नीचे|टैब|खोल|खोलो|कर|करो|दो|लो)(?:\s|[.!?।]|$)/iu.test(
+        next,
+      ))
+  )
+    return previous + " " + chunk;
+  return previous + chunk;
+}
+
+function quickVoiceRequest(task) {
+  return (
+    ["scroll", "new_tab", "browser_control"].includes(task?.kind) ||
+    (task?.kind === "calculation" && !task.show) ||
+    (task?.kind === "target" && task.gesture === "move")
+  );
+}
+
 // Before the socket opens, a transport error says nothing about the API key.
 // Match only known codes. The error text can contain a credential or URL.
 function openingFailure(code) {
@@ -310,6 +351,7 @@ class Gemini {
     }
   }
   begin() {
+    this.localReceipt = null;
     this.feedbackUntil = 0;
     this.inputRun = 0;
     this.quietBlocks = null;
@@ -379,6 +421,7 @@ class Gemini {
   // Only constrain the next tool call. A transcript never triggers input by itself.
   expect(turn, raw) {
     if (turn.rounds || typeof raw !== "string") return;
+    if (this.streaming) raw = require("./browser-voice").liveBrowserSpeech(raw);
     raw = correctedLaunch(raw, this.language);
     turn.declined = declinedAction(raw);
     turn.possibleLaunch = null;
@@ -474,7 +517,43 @@ class Gemini {
       return this.renewIfIdle();
     }
     if (e.cost != null) this.cost?.(e.cost);
-    if (this.direct && e.ended) this.collecting = false;
+    // Gemini can send two end markers (transcription and voice activity)
+    // and a late tool request for a command already handled on this device.
+    if (
+      e.started ||
+      (e.transcript?.trim() &&
+        !(e.ended && this.localReceipt?.phrase === e.transcript.trim()))
+    )
+      this.localReceipt = null;
+    if (
+      this.direct &&
+      this.streaming &&
+      performance.now() < this.localReceipt?.until &&
+      !e.interrupted &&
+      !e.cancelled?.length
+    ) {
+      const late = e.calls?.filter(
+        (c) =>
+          c.name === "desktop" &&
+          typeof c.id === "string" &&
+          c.id &&
+          !this.seen.has(c.id),
+      );
+      if (late?.length) {
+        this.finishTools(
+          late.map(({ id, name }) => {
+            this.seen.add(id);
+            return {
+              id,
+              name,
+              response: { output: "Already handled locally. Do not repeat." },
+            };
+          }),
+          false,
+        );
+      }
+      if (e.ended || late?.length) return;
+    }
     if (e.started) this.speaking = true;
     if (
       e.started ||
@@ -486,7 +565,7 @@ class Gemini {
       )
     ) {
       this.barge();
-      this.collecting = !!(this.direct && e.started && !e.ended);
+      this.collecting = !!(this.direct && e.started);
       // A new utterance may arrive alongside cancellation of the previous one.
       if (!e.transcript?.trim()) return;
       e = {
@@ -496,8 +575,11 @@ class Gemini {
         done: e.done,
       };
     }
-    if (e.spoken && this.streaming) {
-      this.speaking = false;
+    if (
+      this.streaming &&
+      (e.spoken || (this.collecting && (e.calls?.length || e.ended)))
+    ) {
+      if (e.spoken || e.ended || e.done) this.speaking = false;
       if (!this.turn) this.begin();
     }
     const turn = this.turn;
@@ -515,7 +597,7 @@ class Gemini {
     if (e.transcript && this.streaming) {
       // Google streams input transcription in fragments; OpenRouter sends it whole.
       turn.heard = this.direct
-        ? (turn.heard || "") + e.transcript
+        ? joinSpeech(turn.heard, e.transcript)
         : e.transcript;
       this.expect(turn, turn.heard);
       this.heard?.(turn.heard);
@@ -526,6 +608,12 @@ class Gemini {
     // A spoken promise may arrive before any tool call. Never play it as
     // feedback for an action we haven't dispatched or couldn't verify.
     const holdReply =
+      (this.direct &&
+        !turn.rounds &&
+        !turn.heard?.trim() &&
+        (turn.emptyBoundary || e.ended)) ||
+      (this.collecting &&
+        (!turn.heard?.trim() || turn.deferred?.length || e.calls?.length)) ||
       turn.desktop ||
       turn.pending ||
       turn.unconfirmed ||
@@ -552,42 +640,70 @@ class Gemini {
     // omit ACTIVITY_END after barge-in but do send a completed model turn.
     // Only use that boundary after the transcript has settled. Never use a
     // timer on its own to authorize input.
+    if (this.direct && this.streaming && !turn.rounds) {
+      if (e.ended && !turn.heard?.trim()) turn.emptyBoundary = true;
+      // A late activity marker alone cannot authorize a keyboard or mouse
+      // event. A visual annotation (for example a point) changes no app.
+      if (
+        turn.emptyBoundary &&
+        e.calls?.some((c) =>
+          c.args?.steps?.some?.(
+            (s) => !["label", "box", "wait"].includes(s?.action),
+          ),
+        )
+      ) {
+        turn.voiceEnded = true;
+        this.collecting = true;
+      }
+      if (e.ended && quickVoiceRequest(turn.desktop)) this.collecting = true;
+    }
     if (this.direct && this.streaming && this.collecting && !turn.rounds) {
       if (e.calls?.length) {
+        if (!turn.deferred) turn.proposedFor = turn.heard;
         turn.deferred = (turn.deferred || []).concat(e.calls).slice(0, 41);
         e = { ...e, calls: undefined };
       }
-      if (!e.done || turn.settling) return;
-      turn.deferredDone = true;
+      if (e.ended) turn.voiceEnded = true;
+      if (e.done) turn.deferredDone = true;
+      if (!(turn.voiceEnded || turn.deferredDone) || turn.settling) return;
+      // ws.message handlers run concurrently. Keep collecting during the
+      // grace interval so a late tool packet can't bypass a correction.
       turn.settling = true;
-      const heard = turn.heard;
-      await delay(220);
-      if (
-        this.turn !== turn ||
-        turn.controller.signal.aborted ||
-        turn.pending ||
-        turn.rounds ||
-        !this.collecting
-      )
-        return;
+      let heard;
+      do {
+        heard = turn.heard;
+        await delay(turn.voiceEnded ? 160 : 220);
+        if (
+          this.turn !== turn ||
+          turn.controller.signal.aborted ||
+          turn.pending ||
+          turn.rounds ||
+          !this.collecting
+        )
+          return;
+      } while (heard !== turn.heard && !turn.declined);
       turn.settling = false;
+      // End-of-audio can precede the first word. Wait for the transcript
+      // or model completion instead of trusting a proposed click by itself.
+      if (!turn.heard?.trim() && !turn.deferredDone) return;
       this.collecting = false;
       if (
         !turn.heard?.trim() ||
-        (turn.heard !== heard && !turn.declined) ||
-        (!(
-          turn.desktop ||
-          turn.launch ||
-          turn.builtin ||
-          turn.target ||
-          turn.possibleLaunch
-        ) &&
-          turn.deferred?.length)
+        (turn.deferred?.length &&
+          (!turn.voiceEnded || turn.proposedFor !== turn.heard) &&
+          !(
+            turn.desktop ||
+            turn.launch ||
+            turn.builtin ||
+            turn.target ||
+            turn.possibleLaunch
+          ))
       ) {
         // Never apply stale tool arguments to a changed or incomplete request.
         turn.declined = true;
         turn.launch = turn.builtin = turn.desktop = turn.target = null;
       }
+      e = { ...e, ended: turn.voiceEnded };
     }
     if (turn.deferredDone) {
       delete turn.deferredDone;
@@ -602,6 +718,19 @@ class Gemini {
       ]);
     }
     if (e.calls?.length) return this.execute(turn, e.calls);
+    // The explicit boundary and grace interval above are enough for a
+    // complete local navigation instruction. No extra inference round.
+    if (
+      this.direct &&
+      this.streaming &&
+      e.ended &&
+      !e.done &&
+      !turn.rounds &&
+      !turn.declined &&
+      quickVoiceRequest(turn.desktop)
+    ) {
+      return this.localDesktop(turn, []);
+    }
     if (e.done) {
       // Native NON_BLOCKING tools close the originating model turn before
       // generating a follow-up. The router folds the calls into response.done.
@@ -734,6 +863,11 @@ class Gemini {
       turn.controller.signal.aborted
     )
       return;
+    if (this.direct && this.streaming && turn.heard?.trim())
+      this.localReceipt = {
+        until: performance.now() + 6000,
+        phrase: turn.heard.trim(),
+      };
     turn.pending = new Set(calls.map((c) => c.id));
     turn.toolTurn = this.direct;
     turn.rounds += Math.max(1, calls.length);
@@ -743,8 +877,10 @@ class Gemini {
     let failed = false;
     try {
       if (
-        (["target", "scroll"].includes(turn.desktop.kind) ||
-          ["target", "scroll"].includes(turn.desktop.steps?.[0]?.kind)) &&
+        (["target", "scroll", "browser_control"].includes(turn.desktop.kind) ||
+          ["target", "scroll", "browser_control"].includes(
+            turn.desktop.steps?.[0]?.kind,
+          )) &&
         turn.foreground &&
         this.activeTarget?.("active") !== turn.foreground
       )
@@ -769,6 +905,13 @@ class Gemini {
       ["recall", "answer"].includes(turn.desktop.kind) ||
       (turn.desktop.kind === "studio" && turn.desktop.op !== "run");
     const verified = !failed && !require("./task-plan").uncertain(output);
+    const spoken =
+      calls.length &&
+      !recall &&
+      verified &&
+      this.streaming &&
+      !turn.audible &&
+      this.liveFeedback?.();
     if (calls.length)
       this.finishTools(
         calls.map((c, i) => ({
@@ -782,13 +925,10 @@ class Gemini {
                 : output,
           },
         })),
-        !recall &&
-          verified &&
-          this.streaming &&
-          !turn.audible &&
-          this.liveFeedback?.(),
+        spoken,
       );
-    else if (verified && this.streaming) this.acknowledge?.();
+    if (!spoken && verified && this.streaming && !turn.audible)
+      this.acknowledge?.();
     this.turn = null;
     turn.controller.abort();
     clearTimeout(this.timer);
@@ -1236,6 +1376,7 @@ class Gemini {
     }
   }
   disconnect({ keepDeadline = false } = {}) {
+    this.localReceipt = null;
     this.collecting = false;
     this.feedbackUntil = 0;
     this.inputRun = 0;

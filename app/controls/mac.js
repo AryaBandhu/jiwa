@@ -314,6 +314,9 @@ function createAdapter(lib) {
         const queue = [win];
         const items = [];
         let newTab = null;
+        let reload = null;
+        const inToolbar = new Set();
+        let address = null;
         const center = (el, verify) => {
           const [pos, size, hidden, enabled] = read(
             el,
@@ -334,6 +337,43 @@ function createAdapter(lib) {
           const group = node !== win && roleOf(node) === "AXTabGroup";
           for (const el of childrenOf(node)) {
             const role = roleOf(el);
+            if (
+              tabRequest.probe === "address" &&
+              ["AXTextField", "AXComboBox"].includes(role)
+            ) {
+              const [desc, title, focused, enabled, subrole] = read(
+                el,
+                "AXDescription",
+                "AXTitle",
+                "AXFocused",
+                "AXEnabled",
+                "AXSubrole",
+              );
+              if (
+                flag(focused) === true &&
+                flag(enabled) !== false &&
+                string(subrole) !== "AXSecureTextField" &&
+                /address|location bar|smart search|पता बार/i.test(
+                  string(desc) || string(title) || "",
+                )
+              ) {
+                const p = center(el, false);
+                if (p) address = p.join(",");
+              }
+            }
+            if (tabRequest.probe === "reload") {
+              if (role === "AXToolbar" || inToolbar.has(node))
+                inToolbar.add(el);
+              if (inToolbar.has(node) && role === "AXButton") {
+                const [desc, title] = read(el, "AXDescription", "AXTitle");
+                if (
+                  /^(?:reload(?: this page| current page| page)?|refresh|फिर से लोड करें)$/iu.test(
+                    string(desc) || string(title) || "",
+                  )
+                )
+                  reload = center(el, true);
+              }
+            }
             if (tabRequest.probe === "new-tab" && role === "AXButton") {
               const [desc, title] = read(el, "AXDescription", "AXTitle");
               if (
@@ -396,14 +436,26 @@ function createAdapter(lib) {
             }
             items.push({ el, control: row });
           }
-          if (items.length && (tabRequest.probe !== "new-tab" || newTab)) break;
+          if (
+            items.length &&
+            (tabRequest.probe !== "new-tab" || newTab) &&
+            (tabRequest.probe !== "reload" || reload) &&
+            (tabRequest.probe !== "address" || address)
+          )
+            break;
         }
         if (!stillFocused()) return null;
         const id = current ? saved.id : randomUUID();
         dispose();
         saved = { owner, id, win: retain(win), items };
         for (const item of items) retain(item.el);
-        return { window: id, tabs: items.map((item) => item.control), newTab };
+        return {
+          window: id,
+          tabs: items.map((item) => item.control),
+          newTab,
+          ...(tabRequest.probe === "reload" ? { reload } : {}),
+          ...(tabRequest.probe === "address" ? { address } : {}),
+        };
       }
       if (!reading) {
         if (!current || saved.used || target?.window !== saved.id) return false;

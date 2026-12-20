@@ -285,9 +285,29 @@ public sealed class ActiveWindow {
     }
     return tabs;
   }
-  // Only inspect browser chrome. Never search a web document for a button
-  // with the same name. A center hit must resolve to this exact control.
-  public int[] NewTab() {
+  // Validate the location field via its ancestry, never by reading its
+  // contents. A fake address bar inside a webpage must not qualify.
+  public string AddressFocus() {
+    var field=AutomationElement.FocusedElement;
+    if(field==null || field.Current.ProcessId!=owner || !Field(field.Current.ControlType)
+       || field.Current.IsPassword || !field.Current.IsEnabled || field.Current.IsOffscreen) return null;
+    string label=(field.Current.Name??"").ToLowerInvariant();
+    string kind=(field.Current.ClassName??"").ToLowerInvariant();
+    bool known=kind.Contains("omnibox") || label.Contains("address") ||
+       label.Contains("पता") || label.Contains("खोज बार") || label.Contains("पता बार");
+    if(!known)return null;
+    var parent=field;
+    for(int i=0;i<24;i++){
+      parent=walker.GetParent(parent);
+      if(parent==null || parent.Current.ControlType==ControlType.Document ||
+         parent.Current.ProcessId!=owner)return null;
+      if(Automation.Compare(root,parent))return Identity(field,window);
+    }
+    return null;
+  }
+  // Only use points hit-tested against this exact browser control, never
+  // a webpage button. Try its inner edges if just the center is obscured.
+  public int[] BrowserButton(bool reload) {
     var queue = new Queue<AutomationElement>();
     queue.Enqueue(root);
     while (queue.Count > 0 && remaining > 0) {
@@ -299,12 +319,33 @@ public sealed class ActiveWindow {
             type == ControlType.Menu || type == ControlType.MenuItem || Field(type)) continue;
         if (type != ControlType.Button) { queue.Enqueue(el); continue; }
         var name = (el.Current.Name ?? "").Trim().ToLowerInvariant();
-        if (name != "new tab" && name != "open a new tab" && name != "open new tab" &&
+        if (reload) {
+          if (name != "reload" && name != "reload this page" && name != "reload current page" &&
+              name != "refresh" && name != "refresh (ctrl+r)" && name != "reload (ctrl+r)" &&
+              name != "फिर से लोड करें" && name != "इस पेज को फिर से लोड करें") continue;
+          var ancestor=parent;
+          bool toolbar=false;
+          for (int i=0; i<8 && ancestor!=null && !Automation.Compare(ancestor,root); i++) {
+            if(ancestor.Current.ControlType==ControlType.ToolBar) {toolbar=true;break;}
+            ancestor=walker.GetParent(ancestor);
+          }
+          if (!toolbar || el.Current.ProcessId!=owner) continue;
+        } else if (name != "new tab" && name != "open a new tab" && name != "open new tab" &&
             name != "new tab (ctrl+t)" && name != "नया टैब" && name != "नया टैब खोलें") continue;
         var p = Center(el);
         if (p == null) continue;
         var top = Hit(p[0],p[1]);
         if (top != null && Automation.Compare(top, el)) return p;
+        var box=el.Cached.BoundingRectangle;
+        foreach(var dx in new [] {0.0,-0.27,0.27}){
+          foreach(var dy in new [] {-0.27,0.0,0.27}){
+            if(dx==0 && dy==0) continue;
+            var x=p[0]+(int)(dx*box.Width);
+            var y=p[1]+(int)(dy*box.Height);
+            top=Hit(x,y);
+            if(top!=null && Automation.Compare(top,el))return new int[]{x,y};
+          }
+        }
       }
     }
     return null;
@@ -380,12 +421,20 @@ if ($request.tabs -or $request.lookup) {
         $writer.WriteLine((ConvertTo-Json -InputObject $view -Depth 4 -Compress))
       } else {
         $newTab = $null
-        if ($request.probe -eq "new-tab") { $newTab = $view.NewTab() }
+        if ($request.probe -eq "new-tab") { $newTab = $view.BrowserButton($false) }
+        $reload = $null
+        if ($request.probe -eq "reload") { $reload = $view.BrowserButton($true) }
+        $address = $null
+        if ($request.probe -eq "address") { $address = $view.AddressFocus() }
         $tabs = $view.Tabs($request.probe, $request.header)
         if (!$view.Active()) { throw 'changed' }
-        $writer.WriteLine((ConvertTo-Json -InputObject @{window=$view.window; tabs=$tabs; newTab=$newTab} -Depth 5 -Compress))
+        $writer.WriteLine((ConvertTo-Json -InputObject @{window=$view.window; tabs=$tabs; newTab=$newTab; address=$address; reload=$reload} -Depth 5 -Compress))
       }
     } catch { $writer.WriteLine('null') }
+    # Keep only the compiled helper warm. No control tree is reused between reads.
+    $view = $null
+    $tabs = $null
+    $address = $null
     $line = [Console]::ReadLine()
     if ($null -eq $line) { exit 0 }
     $request = ConvertFrom-Json -InputObject $line
@@ -664,9 +713,14 @@ function tabReader() {
 }
 // Reuse only the read-only process within a command. A new ActiveWindow
 // and hit test are required for every lookup. Invokes stay one-shot.
-function controlReader() {
-  const reader = tabReader();
-  return { ...createAdapter(spawn, reader), close: reader.stop };
+function controlReader(warmReader) {
+  const reader = warmReader || tabReader();
+  // A shared reader is owned by the voice session. Access.close still
+  // aborts in-flight requests. Only idle helpers survive a turn boundary.
+  return {
+    ...createAdapter(spawn, reader),
+    close: warmReader ? undefined : reader.stop,
+  };
 }
 module.exports = {
   createAdapter,

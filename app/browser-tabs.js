@@ -251,7 +251,7 @@ async function closeTabs(
 
 // A foreground browser, a hit-tested + control and a new selected tab
 // are three independent checks. Never try a second click after input.
-async function openTab({ reader, check, move, click, delay = wait }) {
+async function openTab({ reader, check, move, click, opened, delay = wait }) {
   const read = async (probe) => {
     await check();
     const view = await reader.read(probe);
@@ -309,7 +309,7 @@ async function openTab({ reader, check, move, click, delay = wait }) {
         rows.filter((t) => t.selected).length === 1 &&
         new Set(rows.map((t) => t.id)).size === rows.length
       )
-        return "New tab opened";
+        return opened ? opened(after) : "New tab opened";
     }
     throw Error(
       "I clicked New tab once but couldn't verify a new tab. Check the browser.",
@@ -318,6 +318,71 @@ async function openTab({ reader, check, move, click, delay = wait }) {
   throw Error("The New tab button kept moving. No click sent.");
 }
 
+// Use only the newly selected tab. Never type into a page field or retry
+// a partially delivered URL, even when the tab strip is changing.
+async function navigateTab(
+  view,
+  destination,
+  { reader, check, type, enter, delay = wait },
+) {
+  const url = require("./browser-voice").destinationURL(destination);
+  if (!url || !url.startsWith("https://"))
+    throw Error("Which site should I open?");
+  const selected = view.tabs.filter((t) => t.selected);
+  if (!view.window || selected.length !== 1 || !selected[0].id)
+    throw Error("Could not identify the new tab.");
+  const initial = selected[0];
+  async function read(probe) {
+    await check();
+    const current = await reader.read(probe);
+    await check();
+    if (!current) return;
+    const tabs = current.tabs?.filter((t) => t.selected);
+    if (
+      current.window !== view.window ||
+      tabs?.length !== 1 ||
+      tabs[0].id !== initial.id
+    )
+      throw Error("The selected tab changed. Navigation stopped.");
+    return { name: tabs[0].name, address: current.address };
+  }
+  let address;
+  for (const ms of [0, 70, 140, 240, 350]) {
+    if (ms) await delay(ms);
+    address = (await read("address"))?.address;
+    if (address) break;
+  }
+  if (!address)
+    throw Error("The tab opened, but I couldn't verify its address bar.");
+  await type(url);
+  await delay(55);
+  if ((await read("address"))?.address !== address)
+    throw Error("The address bar changed. I stopped before pressing Enter.");
+  await enter();
+  for (const ms of [90, 140, 240, 350, 480, 600, 800, 1000]) {
+    await delay(ms);
+    const title = (await read())?.name?.trim();
+    if (
+      !title ||
+      title === initial.name ||
+      /^(?:new tab|about:blank|loading(?:…|\.{1,3})?|नया टैब|start page)(?:$| [-–—] )/iu.test(
+        title,
+      )
+    )
+      continue;
+    if (
+      /(?:site can.?t be reached|problem loading|privacy error|server not found|connection is not private)/i.test(
+        title,
+      )
+    )
+      break;
+    // Confirm a navigation transition, not completion of the requested work on that page.
+    return destination.query
+      ? "Search opened in a new tab"
+      : "Site opened in a new tab";
+  }
+  throw Error("New tab opened, but I couldn't confirm that the page changed.");
+}
 async function moveTabPointer(from, to, check, move) {
   const distance = Math.hypot(to.x - from.x, to.y - from.y);
   const frames = Math.max(1, Math.min(7, Math.ceil(distance / 100)));
@@ -332,6 +397,7 @@ async function moveTabPointer(from, to, check, move) {
   }
 }
 module.exports = {
+  navigateTab,
   openTab,
   browserName,
   tabCommand,
