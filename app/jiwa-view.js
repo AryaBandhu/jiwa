@@ -15,6 +15,13 @@ for (const i of all("[data-icon]"))
   i.innerHTML =
     '<svg viewBox="0 0 24 24"><path d="' + icons[i.dataset.icon] + '"/></svg>';
 for (let i = 0; i < 5; i++) $("wave").append(document.createElement("b"));
+pilot.level((value) => {
+  if (current.voice && !current.muted)
+    $("wave").style.setProperty(
+      "--signal",
+      String(Math.min(1, 0.08 + value * 1.4)),
+    );
+});
 let modeChosen = false;
 let current = {},
   heard = "",
@@ -25,13 +32,57 @@ const stopMicCheck = microphoneCheck(
   $("checkMic"),
   $("micLevel"),
   $("micResult"),
+  () => current.micDevice,
+  refreshMicrophones,
 );
+let inputList = 0;
+async function refreshMicrophones() {
+  const id = ++inputList;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    if (id !== inputList) return;
+    const picker = $("micInput");
+    const options = [new Option("System default", "")];
+    for (const device of devices) {
+      if (
+        device.kind !== "audioinput" ||
+        !device.deviceId ||
+        device.deviceId === "default"
+      )
+        continue;
+      options.push(
+        new Option(
+          device.label || "Microphone " + options.length,
+          device.deviceId,
+        ),
+      );
+    }
+    const selected = current.micDevice || "";
+    if (!options.some((option) => option.value === selected))
+      options.push(new Option("Selected input unavailable", selected));
+    picker.replaceChildren(...options);
+    picker.value = selected;
+  } catch {
+    // A first mic test may be needed before the device list is available.
+  }
+}
+$("micInput").onchange = async () => {
+  const picker = $("micInput");
+  picker.disabled = true;
+  $("micResult").textContent = "";
+  if (!(await action("micDevice", picker.value))) await action("state");
+  refreshMicrophones();
+};
+navigator.mediaDevices?.addEventListener("devicechange", () => {
+  if (!$("voice").hidden) refreshMicrophones();
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) stopMicCheck();
 });
 window.addEventListener("pagehide", () => stopMicCheck());
 function tab(id) {
   if (id !== "voice") stopMicCheck();
+  else refreshMicrophones();
   for (const s of all("section")) s.hidden = s.id !== id;
   for (const b of all("nav button"))
     b.classList.toggle("selected", b.dataset.tab === id);
@@ -171,6 +222,7 @@ function paint(d) {
   $("analyticsCard").hidden = !d.analyticsSupported;
   $("analytics").checked = !!d.analyticsEnabled;
   current = d;
+  if (d.kind === "micInput") tab("voice");
   const names = {
     gemini: "Gemini Live",
     api: "OpenAI Realtime",
@@ -232,6 +284,7 @@ function paint(d) {
   const occupied = !!(d.active || wake || listening || d.startingMic);
   if (occupied) stopMicCheck();
   $("checkMic").disabled = occupied;
+  $("micInput").disabled = occupied;
   $("checkMic").title = occupied
     ? "Stop listening and finish the current task first."
     : "";
@@ -306,6 +359,8 @@ function paint(d) {
                   : "Follow up within 30 seconds without repeating Hey Jiwa."
                 : "Speak naturally or type a task.";
   $("wave").classList.toggle("active", !!(listening || d.active || lab));
+  $("wave").classList.toggle("liveInput", !!d.voice);
+  if (!d.voice || d.muted) $("wave").style.removeProperty("--signal");
   const micModel =
     d.provider === "chatgpt" &&
     d.direct &&

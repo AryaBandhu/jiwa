@@ -47,6 +47,7 @@ function loadBar(options = {}) {
       },
       getContext: () => ({ measureText: (t) => ({ width: t.length * 7 }) }),
       focus() {},
+      async play() {},
     };
   }
   const get = (id) => {
@@ -82,7 +83,7 @@ function loadBar(options = {}) {
     navigator: {
       mediaDevices: {
         getUserMedia: options.getUserMedia || (async () => stream),
-        getDisplayMedia: async () => stream,
+        getDisplayMedia: options.getDisplayMedia || (async () => stream),
       },
     },
     AudioContext: class {
@@ -144,7 +145,11 @@ function loadBar(options = {}) {
     closeSettings() {},
     openSettings() {},
   };
-  const source = fs.readFileSync(path.join(__dirname, "../app/bar.js"), "utf8");
+  const source = ["mic-input.js", "bar.js"]
+    .map((name) =>
+      fs.readFileSync(path.join(__dirname, "../app", name), "utf8"),
+    )
+    .join("\n");
   vm.runInNewContext(source, sandbox, { filename: "bar.js" });
   const text = (node) =>
     typeof node === "string"
@@ -403,6 +408,44 @@ test("only the current voice startup error reaches the bar after reset", async (
     assert.equal(get("sheet").dataset.kind === "notice", shown, next);
     await ui("reset");
   }
+});
+
+test("silent live input offers a check and recovers on sound without restarting", async () => {
+  const { submit, processors, sent, ui, get } = loadBar({
+    invoke: async () => ({ rate: 16000, capture: true }),
+    getDisplayMedia: async () => ({
+      getVideoTracks: () => [{}],
+      getTracks: () => [],
+    }),
+  });
+  await submit();
+  const send = (level) =>
+    processors[0].port.onmessage({
+      data: new Int16Array(320).fill(level).buffer,
+    });
+  await ui("muted", true);
+  for (let i = 0; i < 350; i++) send(0);
+  assert.equal(get("sheet").hidden, true);
+  await ui("muted", false);
+  for (let i = 0; i < 300; i++) send(0);
+  assert.equal(get("sheet").dataset.kind, "quiet-input");
+  for (let i = 0; i < 4; i++) send(400);
+  assert.equal(get("sheet").hidden, true);
+  assert.ok(sent.every(([kind]) => kind === "audio"));
+  await ui("reset");
+});
+
+test("permission denial never retries or opens a fallback device", async () => {
+  let starts = 0;
+  const { submit, sent } = loadBar({
+    getUserMedia: async () => {
+      starts++;
+      throw new DOMException("denied", "NotAllowedError");
+    },
+  });
+  await submit();
+  assert.equal(starts, 1);
+  assert.deepEqual(sent, [["stop", "mic-denied"]]);
 });
 
 test("a second press while voice connects opens no extra microphone", async () => {

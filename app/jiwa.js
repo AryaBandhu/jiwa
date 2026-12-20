@@ -562,6 +562,14 @@ function start(adapter) {
     )
       return;
     if (op === "state") return state();
+    if (windows && w.isFocused() && ["micPrivacy", "micSound"].includes(op)) {
+      await shell.openExternal(
+        op === "micPrivacy"
+          ? "ms-settings:privacy-microphone"
+          : "ms-settings:sound",
+      );
+      return;
+    }
     if (op === "studio") {
       if (!w.isFocused()) return "Bring Jiwa to the front to manage tasks.";
       try {
@@ -585,6 +593,7 @@ function start(adapter) {
         "forgetMemory",
         "shareDesktop",
         "chatAudio",
+        "micDevice",
       ].includes(op)
     ) {
       if (!w.isFocused() || adapter.state().active || occupied())

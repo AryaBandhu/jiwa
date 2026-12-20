@@ -3,6 +3,12 @@
 Run `npm ci` and then `npm test`. The same tests run with `npm run check`.
 To run individual files with Node, run `npm run test:fixtures` once after installing dependencies.
 
+For a four-part hotfix such as `v0.9.2.1`, keep the three-part package
+version and set both `jiwaRevision` and `build.buildNumber` to `"1"` in
+`package.json`. Remove both fields for the next three-part release.
+`node -p "require('./app/release-version')"` prints the expected tag
+without its leading `v`. Existing updaters only discover three-part tags.
+
 ## Reference files
 
 The published timing, scoring, cost, demo, design and language examples use
@@ -34,6 +40,7 @@ node scripts/start.js scripts/check-gemini-pause.js --editor
 node scripts/start.js scripts/check-window-tasks.js
 node scripts/start.js scripts/check-update-ui.js
 node scripts/start.js scripts/check-chatgpt-mic.js
+node scripts/start.js scripts/check-gemini-mic.js
 node scripts/start.js scripts/check-analytics.js
 node scripts/start.js scripts/check-layout.js
 node scripts/start.js scripts/check-tasks.js
@@ -50,6 +57,12 @@ buttons with the same name, a follow-up click, reload, scrolling in both
 directions and new tabs. The search opens an offline test page.
 The command sequence test uses two local Electron windows in place of
 Notepad and Chrome. Analytics and email checks use local test data.
+
+Both microphone checks use simulated audio and provider responses in a
+temporary profile. The Gemini check covers connection failure, silent input,
+switching to a headset with audio on the right channel, and releasing the mic.
+To test a Windows build, pass its `win-unpacked/resources/app.asar` path
+after `check-gemini-mic.js`.
 
 ## Optional live voice tests
 

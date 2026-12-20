@@ -45,7 +45,7 @@ function drawWave(canvas, level, time) {
       const peak = ridge((x / width) * 4.5 + time / (900 * pace), 5 + pace * 9);
       context.lineTo(
         x,
-        base - edge * (2 + peak * (4 + level * 19) * (height / 26)) * stretch,
+        base - edge * (2 + peak * level * 23 * (height / 26)) * stretch,
       );
     }
     context.lineTo(width, base);
@@ -83,7 +83,9 @@ class Wave {
 }
 // Speech sits between about -50 and -15 dB. Map that range to the ridge.
 function loudness(bytes) {
-  const samples = new Int16Array(bytes.buffer ?? bytes);
+  const samples = ArrayBuffer.isView(bytes)
+    ? new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2)
+    : new Int16Array(bytes);
   let power = 0;
   for (const sample of samples) power += sample * sample;
   const db = 10 * Math.log10(power / samples.length / 2 ** 30 + 1e-9);

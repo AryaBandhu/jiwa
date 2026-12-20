@@ -30,6 +30,7 @@ if (waylandOnly && !wayland) {
 
 const fs = require("node:fs");
 const path = require("node:path");
+const releaseVersion = require("./release-version");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -647,7 +648,7 @@ const permissionState = () =>
   );
 const login = new Login({ app });
 const metrics = require("./analytics").analytics({
-  version: require("../package.json").version,
+  version: releaseVersion,
   platform: process.platform,
   save: (analytics) => write({ ...config, analytics }),
   active: () =>
@@ -768,7 +769,7 @@ function settings() {
   const loginStatus = login.status();
   const connection = provider();
   return {
-    version: app.getVersion(),
+    version: releaseVersion,
     packaged: app.isPackaged,
     automaticUpdates: config.automaticUpdates === true,
     updateProgress,
@@ -1037,10 +1038,14 @@ handle("models", async () => {
   }[id];
   return list ? (await list()).map((m) => ({ id: m.id })) : [];
 });
-const openMicrophone = () =>
-  shell.openExternal(
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
-  );
+const openMicrophone = () => {
+  if (process.platform === "win32")
+    return shell.openExternal("ms-settings:privacy-microphone");
+  if (mac)
+    return shell.openExternal(
+      "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+    );
+};
 const oldAccess =
   mac && app.isPackaged
     ? new OldAccess(path.join(process.resourcesPath, "../Info.plist"))
@@ -3407,10 +3412,34 @@ ipcMain.on("resize", (event, width, height) => {
     return;
   position({ width, height });
 });
+const inputIssues = {
+  "mic-denied":
+    "Allow microphone access for desktop apps in system privacy settings.",
+  "mic-missing": "Reconnect your microphone or choose another input in Voice.",
+  "mic-busy": "Close other apps using the microphone or choose another input.",
+  "mic-timeout":
+    "Microphone access timed out. Check the device and privacy settings.",
+  "mic-unavailable": "Check your audio input and try the microphone test.",
+  microphone:
+    "The microphone stopped sending audio. Check your input and try again.",
+};
 ipcMain.on("stop", (event, reason) => {
   if (setup?.trial) return setup.failedTrial();
-  if (event.sender === bar?.webContents && reason === "microphone")
-    return stop("Voice stopped. Check your microphone and try again.");
+  if (
+    event.sender === bar?.webContents &&
+    typeof reason === "string" &&
+    Object.hasOwn(inputIssues, reason)
+  ) {
+    stop();
+    end("notice", {
+      title: "Microphone unavailable",
+      text: inputIssues[reason],
+      left: { label: tr("Try again"), act: "listen" },
+      right: { label: "Check input", act: "micInput" },
+    });
+    hub?.notify("error", inputIssues[reason]);
+    return;
+  }
   stop();
 });
 ipcMain.on("quit", (event) => {
@@ -3422,11 +3451,13 @@ ipcMain.on("hide", (event) => {
   if (!bar.isDestroyed()) bar.hide();
 });
 // Only the bar's microphone speaks to the AI.
+const { loudness } = require("./wave");
+let lastMeter = 0;
 ipcMain.on("audio", (event, bytes) => {
   if (!bar || bar.isDestroyed() || event.sender !== bar.webContents) return;
   if (setup?.trial) return setup.audio(bytes);
-  if (!voice) return;
-  if (awaitingMic && bytes?.byteLength === (live?.rate || 24000) / 25) {
+  if (!voice || bytes?.byteLength !== (live?.rate || 24000) / 25) return;
+  if (awaitingMic) {
     awaitingMic = false;
     hub?.notify(
       "voice",
@@ -3442,6 +3473,16 @@ ipcMain.on("audio", (event, bytes) => {
     if (!reviewing() && performance.now() - muted < 1000)
       live?.audio(new Uint8Array(bytes?.byteLength || 0));
     return;
+  }
+  // Only send a meter reading to the visible dashboard, never the samples.
+  if (hub && performance.now() - lastMeter >= 80) {
+    lastMeter = performance.now();
+    if (
+      !hub.window.isDestroyed() &&
+      hub.window.isVisible() &&
+      !hub.window.isMinimized()
+    )
+      hub.window.webContents.send("jiwa:level", loudness(bytes));
   }
   // While a question is open, nothing said reaches the AI.
   if (reviewing()) answer?.audio(bytes);
@@ -3463,7 +3504,7 @@ ipcMain.handle("voice", async (event, automatic = false) => {
       if (setup.trial !== trial) return;
       if (!allowed) return setup.failedTrial("microphone");
     }
-    return { capture: false, rate: 16000 };
+    return { capture: false, rate: 16000, micDevice: config.micDevice };
   }
   const requested = epoch;
   try {
@@ -3511,8 +3552,8 @@ async function startListening(requested, automatic) {
       await client.voiceReady();
     } catch (error) {
       if (requested !== epoch) return;
-      stop();
       if (!(error instanceof WhisperUnavailable)) throw error;
+      stop();
       end("notice", {
         title: tr("Voice couldn’t start"),
         text: tr(error.text, { url: endpoint("whisper") }),
@@ -3567,7 +3608,11 @@ async function startListening(requested, automatic) {
   ui("busy", false);
   presence?.setToolTip(listeningTip());
   watchEscape();
-  return { capture: !compositor, rate: client.rate || 24000 };
+  return {
+    capture: !compositor,
+    rate: client.rate || 24000,
+    micDevice: config.micDevice,
+  };
 }
 // Prepare the local CLI during typing. No microphone, frames or prompt are sent.
 ipcMain.on("warm", (event) => {
@@ -3701,6 +3746,12 @@ ipcMain.on("next", (event, act) => {
     return;
   }
   if (act.startsWith("setup:")) return setup.open(act.slice(6));
+  if (act === "micInput" && hub) {
+    stop();
+    hub.show();
+    hub.notify("micInput");
+    return;
+  }
   if (act === "listen") return ui("listen");
   if (act !== "retry" && act !== "carry") return;
   // The microphone may still be streaming after a manual pause. Relinquish
@@ -4370,6 +4421,12 @@ else
           personal: (text) => !!studio.parse(text),
           taskSetting: async (op, value, win) => {
             if (
+              op === "micDevice" &&
+              typeof value === "string" &&
+              /^[a-zA-Z0-9_+./=-]{0,256}$/.test(value)
+            )
+              write({ ...config, micDevice: value || undefined });
+            if (
               op === "chatAudio" &&
               provider() === "chatgpt" &&
               typeof value === "boolean"
@@ -4438,7 +4495,7 @@ else
             analyticsEnabled: metrics.enabled,
             analyticsSupported: !linux,
             update: updates.status || { phase: "idle" },
-            version: updates.current,
+            version: releaseVersion,
             daily: config.automaticUpdates !== false,
             packaged: app.isPackaged,
             configured: configured(),
@@ -4466,6 +4523,7 @@ else
             memoryCount: memory.recent().length,
             shareDesktop: !!config.shareDesktop,
             startingMic: awaitingMic,
+            micDevice: config.micDevice || "",
             liveReplies: config.liveReplies !== false,
             review: reviewMode(),
             shortcut: shortcut ? labels(shortcut).join(" + ") : "",

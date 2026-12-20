@@ -9,6 +9,7 @@ app.setPath("userData", dir);
 app.commandLine.appendSwitch("use-fake-device-for-media-stream");
 app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
 for (const k of Object.keys(process.env))
   if (/API_KEY|^OPENSKY_/.test(k)) delete process.env[k];
 fs.writeFileSync(
@@ -74,7 +75,10 @@ require("../app/main");
   const bar = await until(() => find("bar.html"));
   const js = (s) => hub.webContents.executeJavaScript(s);
   await until(() => threads.length);
-  await until(() => hub.isVisible() && js("!document.hidden"));
+  hub.restore();
+  hub.show();
+  hub.focus();
+  await until(() => hub.isFocused() && js("!document.hidden"));
   await js(
     "document.querySelector('[data-tab=voice]').click(); document.getElementById('checkMic').click()",
   );
@@ -87,6 +91,26 @@ require("../app/main");
   );
   assert.equal(await js("document.getElementById('micLevel').hidden"), true);
   assert.equal(blocks, 0);
+  // Chromium assigns the test device its own ID. Verify it works in both
+  // the dashboard and the separate live-capture window.
+  hub.show();
+  hub.focus();
+  await until(() => hub.isFocused());
+  const device =
+    await js(`navigator.mediaDevices.enumerateDevices().then(list =>
+    list.find(d => d.kind === 'audioinput' && d.deviceId &&
+      !['default','communications'].includes(d.deviceId))?.deviceId)`);
+  assert.ok(device);
+  await until(() =>
+    js(`Array.from(document.getElementById('micInput').options)
+      .some(o => o.value === ${JSON.stringify(device)})`),
+  );
+  await js(`document.getElementById("micInput").value = ${JSON.stringify(device)};
+    document.getElementById("micInput").dispatchEvent(new Event("change"));true`);
+  await until(
+    async () =>
+      (await js("pilot.send('state').then(d => d.micDevice)")) === device,
+  );
   await js("document.getElementById('checkMic').click()");
   await until(() => js("!document.getElementById('micLevel').hidden"));
   await js("document.querySelector('[data-tab=home]').click()");
@@ -97,12 +121,17 @@ require("../app/main");
      const openTestDevice = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
      window.attempts = 0;
      navigator.mediaDevices.getUserMedia=async options=>{
+       window.selectedMic = options.audio?.deviceId?.exact;
        if (++window.attempts === 1) throw new DOMException("busy", "NotReadableError");
        return openTestDevice(options);
      };true`,
   );
   await js("document.getElementById('mic').click()");
   await until(() => blocks > 5);
+  assert.equal(
+    await bar.webContents.executeJavaScript("window.selectedMic"),
+    device,
+  );
   assert.equal(await bar.webContents.executeJavaScript("window.attempts"), 2);
   assert.deepEqual(threads, ["gpt-6.2-sol", "gpt-6.3-astra"]);
   assert.equal(await js("pilot.send('state').then(s=>s.voice)"), true);

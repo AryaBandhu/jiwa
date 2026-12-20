@@ -6,24 +6,22 @@ const { setImmediate: tick } = require("node:timers/promises");
 
 function microphone(getUserMedia) {
   const check = compileFunction(
-    readFileSync(require.resolve("../app/mic-check"), "utf8") +
+    readFileSync(require.resolve("../app/mic-input"), "utf8") +
+      readFileSync(require.resolve("../app/mic-check"), "utf8") +
       "\nreturn microphoneCheck",
-    ["navigator", "AudioContext"],
+    ["navigator", "AudioContext", "AudioWorkletNode"],
   )(
     { mediaDevices: { getUserMedia } },
     class {
-      createAnalyser() {
-        return {
-          getFloatTimeDomainData(buf) {
-            buf.fill(0);
-          },
-        };
-      }
+      audioWorklet = { addModule: async () => {} };
       createMediaStreamSource() {
-        return { connect() {} };
+        return { connect: () => ({ connect() {} }) };
       }
       async resume() {}
       async close() {}
+    },
+    class {
+      port = {};
     },
   );
   const button = {},

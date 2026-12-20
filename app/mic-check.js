@@ -1,5 +1,5 @@
 // Dashboard only. No recorder, IPC, output speakers or model connection.
-function microphoneCheck(button, meter, result) {
+function microphoneCheck(button, meter, result, selected, refresh) {
   let run;
   const release = (stream) => stream?.getTracks().forEach((t) => t.stop());
   function stop(message = "") {
@@ -7,7 +7,6 @@ function microphoneCheck(button, meter, result) {
     const current = run;
     run = null;
     clearTimeout(current.timeout);
-    clearInterval(current.sample);
     release(current.stream);
     current.context?.close().catch(() => {});
     button.textContent = "Test microphone";
@@ -25,15 +24,13 @@ function microphoneCheck(button, meter, result) {
       20000,
     );
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-        },
-      });
+      const stream = await openMicrophoneInput(
+        selected?.(),
+        () => run === current,
+      );
       if (run !== current) return release(stream);
       current.stream = stream;
+      refresh?.();
       const track = stream.getAudioTracks()[0];
       const disconnected = () => {
         if (run === current)
@@ -41,45 +38,46 @@ function microphoneCheck(button, meter, result) {
       };
       if (!track || track.readyState === "ended") return disconnected();
       track.onended = disconnected;
-      const context = (current.context = new AudioContext());
-      const analyser = context.createAnalyser();
-      // Cover the entire 50 ms poll interval, including short syllables
-      // that would fall between two 1024-sample reads at 48 kHz.
-      analyser.fftSize = (context.sampleRate || 48000) > 81920 ? 8192 : 4096;
-      context.createMediaStreamSource(stream).connect(analyser);
-      await context.resume();
-      if (run !== current) return;
-      const buffer = new Float32Array(analyser.fftSize);
+      const context = (current.context = new AudioContext({
+        sampleRate: 16000,
+      }));
       let heard = 0;
+      await startMicPcm(
+        context,
+        stream,
+        () => run === current,
+        (data) => {
+          const rms = micPower(data);
+          meter.value = Math.min(100, Math.round(400 * Math.sqrt(rms)));
+          if (rms >= 0.004) heard++;
+        },
+        () => stop("Could not process audio. Try another input."),
+      );
+      if (run !== current) return;
       result.textContent =
         "Speak now · " + (track.label || "Default microphone");
       meter.hidden = false;
-      current.sample = setInterval(() => {
-        analyser.getFloatTimeDomainData(buffer);
-        let sum = 0;
-        for (const v of buffer) sum += v * v;
-        const rms = Math.sqrt(sum / buffer.length);
-        meter.value = Math.min(100, Math.round(400 * Math.sqrt(rms)));
-        if (rms > 0.0116) heard++;
-      }, 50);
       clearTimeout(current.timeout);
       current.timeout = setTimeout(
         () =>
           stop(
-            heard >= 4
+            heard >= 8
               ? "Microphone is picking up sound."
-              : "No clear signal. Check the default input, mute switch and microphone level.",
+              : "No clear signal. Try another audio input or check the mute switch and input level.",
           ),
         6000,
       );
     } catch (error) {
       if (run !== current) return;
       stop(
-        error.name === "NotAllowedError"
-          ? "Allow microphone access for Jiwa in system settings."
-          : error.name === "NotFoundError"
-            ? "No microphone found. Connect one and try again."
-            : "Microphone unavailable. Check the input device or close other audio apps.",
+        {
+          denied:
+            "Allow microphone access for desktop apps in privacy settings.",
+          missing:
+            "Microphone not found. Reconnect it or select another input.",
+          busy: "Microphone busy. Close other audio apps or try another input.",
+        }[micIssue(error)] ||
+          "Microphone unavailable. Check your input settings.",
       );
     }
   }

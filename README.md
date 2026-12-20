@@ -6,7 +6,7 @@
 
 Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 
-[![Jiwa v0.9.2 release notes](https://img.shields.io/badge/release-v0.9.2-5365bc?style=flat-square)](releases/v0.9.2.md)
+[![Jiwa v0.9.2.1 release notes](https://img.shields.io/badge/release-v0.9.2.1-5365bc?style=flat-square)](releases/v0.9.2.1.md)
 [![Release downloads](https://img.shields.io/github/downloads/AryaBandhu/jiwa/total?style=flat-square&color=245bb7)](https://github.com/AryaBandhu/jiwa/releases)
 [![GitHub stars](https://img.shields.io/github/stars/AryaBandhu/jiwa?style=flat-square&color=19786c)](https://github.com/AryaBandhu/jiwa/stargazers)
 [![Windows and macOS](https://img.shields.io/badge/OS-Windows%20%2B%20macOS-0e7490?style=flat-square)](#download)
@@ -27,7 +27,9 @@ Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 
 <sub>Latest published build · Windows 10/11 x64 (unsigned) · Apple silicon Mac (not notarized)</sub>
 
-## What you can do in v0.9.2
+**Upgrading to v0.9.2.1?** Use the downloads above. Earlier versions only detect three-part release tags.
+
+## What you can do in v0.9.2.1
 
 - **Browse** — “Naye tab mein YouTube kholo.” → “Aadha page neeche scroll karo.”
 - **Point and click** — “Review button par mouse le jao.” → “Right wala.” → “Ab ispe click karo.”
@@ -49,6 +51,8 @@ Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 | --- | --- |
 | [![Connections with the Add API key button](media/connections.png)](media/connections.png) | [![Voice settings with the wake mode and Enable Hey Jiwa button](media/hey-jiwa.png)](media/hey-jiwa.png) |
 | **Connections → Add API key** → **Choose model** | **Voice → Start AI voice after wake** → **Enable “Hey Jiwa”** |
+
+Select your mic under **Voice → Audio input**. Click **Test microphone** and speak for six seconds. The test stays on your device.
 
 On Mac, use the microphone or type on [Home](media/dashboard-dark.png). [More screenshots](docs/guide.md#screenshots)
 
@@ -87,7 +91,7 @@ npm test                     # run the tests
 npx electron-builder --win   # build the Windows installer into dist/
 ```
 
-See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.2` starts the [Windows and Mac release workflow](https://github.com/AryaBandhu/jiwa/blob/main/.github/workflows/release.yml).
+See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.2.1` starts the [Windows and Mac release workflow](https://github.com/AryaBandhu/jiwa/blob/main/.github/workflows/release.yml).
 
 <div align="center">
 

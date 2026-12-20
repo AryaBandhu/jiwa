@@ -1,6 +1,17 @@
 * {
   box-sizing: border-box;
 }
+.micSource {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.micSource select {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
 #micLevel {
   vertical-align: middle;
   margin-left: 12px;
@@ -329,6 +340,11 @@ small {
 }
 #wave.active b:nth-child(even) {
   animation-delay: -0.4s;
+}
+#wave.active.liveInput b {
+  animation: none;
+  transform: scaleY(var(--signal, 0.08));
+  transition: transform 90ms linear;
 }
 @keyframes talk {
   to {

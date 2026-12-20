@@ -25,6 +25,19 @@ module.exports = async ({
       ? ["assets/icon.png", "packaging/omarchy/opensky.lua"]
       : [],
   );
+  const packaged = JSON.parse(
+    require("@electron/asar").extractFile(
+      join(root, "app.asar"),
+      "package.json",
+    ),
+  );
+  const label = require("../app/release-version");
+  const revision = packaged.jiwaRevision ? "." + packaged.jiwaRevision : "";
+  if (
+    packaged.version + revision !== label ||
+    packager.appInfo.buildVersion !== label
+  )
+    throw Error("Packaged Jiwa revision does not match the release.");
   const extra = entries.find(
     (s) => !/^\/(app|assets|node_modules|package\.json)(\/|$)/.test(s),
   );
@@ -40,6 +53,9 @@ module.exports = async ({
   if (buildTool)
     throw Error("Unexpected build dependency in app: " + buildTool);
   for (const file of [
+    "/app/audio.js",
+    "/app/mic-input.js",
+    "/app/mic-check.js",
     "/app/bar-bounds.js",
     "/app/gateway-url.js",
     "/app/chat-stream.js",
