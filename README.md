@@ -62,6 +62,7 @@ On Mac, use the microphone or type on [Home](media/dashboard-dark.png). [More sc
 | Gemini | [Limited free tier](https://ai.google.dev/gemini-api/docs/pricing) | [Google AI Studio](https://aistudio.google.com/apikey) |
 | OpenRouter | [Selected `:free` models](https://openrouter.ai/docs/guides/routing/model-variants/free) | [OpenRouter keys](https://openrouter.ai/keys) |
 | OpenAI | [Paid API](https://openai.com/api/pricing/) | [OpenAI keys](https://platform.openai.com/api-keys) |
+| AI/ML API | [Paid API](https://aimlapi.com/ai-ml-api-pricing) | [AI/ML API keys](https://aimlapi.com/app/keys) |
 
 - Free quotas vary by model. Check pricing before starting live voice.
 - For OpenRouter, choose a model with image and tool support.

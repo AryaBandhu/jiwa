@@ -20,6 +20,11 @@ const checks = {
 checks.api = checks.openai;
 checks.google = checks.gemini;
 checks.routerlive = checks.openrouter;
+// These list their models to anyone, so only a real request can tell.
+const probes = {
+  trustedrouter: "https://api.trustedrouter.com/v1/chat/completions",
+  aimlapi: "https://api.aimlapi.com/v1/chat/completions",
+};
 
 class Refused extends Error {
   constructor(text, values) {
@@ -30,9 +35,8 @@ class Refused extends Error {
 async function checkKey(id, model, key, request = fetch) {
   const service = serviceName(id);
   const values = { service };
-  // TrustedRouter lists its models to anyone, so only a real request can tell.
   const [url, header] = checks[id]?.(encodeURIComponent(model)) || [
-    "https://api.trustedrouter.com/v1/chat/completions",
+    probes[id] || probes.trustedrouter,
   ];
   const init = checks[id]
     ? {}
