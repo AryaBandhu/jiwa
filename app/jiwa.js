@@ -110,50 +110,28 @@ function start(adapter) {
   }
   function enableWake(cloud) {
     wakeMode = cloud ? "live" : "local";
-    const { Listener } = require("./wake");
+    const { Listener, watchWakeProcess } = require("./wake");
     const session = new Listener();
     const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH } =
       process.env;
     const child = (listener = spawn(
       path.join(SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        script("wake.ps1"),
-      ],
+      ["-NoProfile", "-NonInteractive", "-File", script("wake.ps1")],
       {
         env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
       },
     ));
-    let stderr = "";
-    child.stderr?.on("data", (chunk) => {
-      if (stderr.length < 512) stderr += chunk.toString();
-    });
     wakeState = "starting";
     notify("wake", "Starting local speech recognition");
-    const failed = (err) => {
-      if (listener === child) {
+    watchWakeProcess(child, {
+      isCurrent: () => listener === child,
+      onFail: (message) => {
         disableWake();
-        const detail = (
-          stderr.trim().split(/\r?\n/)[0] ||
-          err?.message ||
-          ""
-        ).slice(0, 160);
-        notify(
-          "error",
-          detail
-            ? `Wake listener failed: ${detail}`
-            : "Check microphone permission and Windows English (US) speech.",
-        );
-      }
-    };
-    child.on("error", failed);
-    child.on("exit", failed);
+        notify("error", message);
+      },
+    });
     require("node:readline")
       .createInterface({ input: child.stdout })
       .on("line", async (line) => {
@@ -298,14 +276,7 @@ function start(adapter) {
       process.env;
     const p = (speaker = spawn(
       path.join(SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        script("speak.ps1"),
-      ],
+      ["-NoProfile", "-NonInteractive", "-File", script("speak.ps1")],
       {
         env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
         windowsHide: true,
@@ -434,14 +405,7 @@ function start(adapter) {
       process.env;
     const p = (dictation = spawn(
       path.join(SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        script("dictate.ps1"),
-      ],
+      ["-NoProfile", "-NonInteractive", "-File", script("dictate.ps1")],
       {
         env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
         windowsHide: true,

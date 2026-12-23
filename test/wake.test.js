@@ -50,3 +50,131 @@ test("Hi Jiwa and Hello Jiwa wake Jiwa too", () => {
   assert.equal(listener.hear("Hi Jiwa", 0), "wake");
   assert.equal(listener.hear("hello jiwa open notepad", 1), "open notepad");
 });
+
+const { EventEmitter } = require("node:events");
+const {
+  MAX_DIAGNOSTIC_LENGTH,
+  POLICY_GUIDANCE,
+  appendDiagnostic,
+  formatWakeFailure,
+  isPolicyBlocked,
+  watchWakeProcess,
+} = require("../app/wake");
+
+function fakeChild() {
+  const child = new EventEmitter();
+  child.stderr = new EventEmitter();
+  return child;
+}
+
+test("wake diagnostic reports stderr when stderr arrives before exit and close", () => {
+  const child = fakeChild();
+  const seen = [];
+  watchWakeProcess(child, {
+    isCurrent: () => true,
+    onFail: (msg) => seen.push(msg),
+  });
+  child.stderr.emit("data", Buffer.from("Audio device unavailable\nmore info"));
+  child.emit("exit", 1);
+  assert.deepEqual(seen, []);
+  child.emit("close", 1);
+  assert.deepEqual(seen, ["Wake listener failed: Audio device unavailable"]);
+});
+
+test("wake diagnostic waits for stderr to drain when exit fires before stderr and close", () => {
+  const child = fakeChild();
+  const seen = [];
+  watchWakeProcess(child, {
+    isCurrent: () => true,
+    onFail: (msg) => seen.push(msg),
+  });
+  child.emit("exit", 1);
+  assert.deepEqual(seen, []);
+  child.stderr.emit("data", Buffer.from("Windows speech recognizer missing\n"));
+  child.emit("close", 1);
+  assert.deepEqual(seen, [
+    "Wake listener failed: Windows speech recognizer missing",
+  ]);
+});
+
+test("wake diagnostic keeps spawn error handler", () => {
+  const child = fakeChild();
+  const seen = [];
+  watchWakeProcess(child, {
+    isCurrent: () => true,
+    onFail: (msg) => seen.push(msg),
+  });
+  child.emit("error", new Error("spawn powershell.exe ENOENT"));
+  child.emit("close", 1);
+  assert.deepEqual(seen, ["Wake listener failed: spawn powershell.exe ENOENT"]);
+});
+
+test("wake diagnostic ignores intentional cancellation", () => {
+  const child = fakeChild();
+  let active = true;
+  const seen = [];
+  watchWakeProcess(child, {
+    isCurrent: () => active,
+    onFail: (msg) => seen.push(msg),
+  });
+  active = false;
+  child.emit("exit", null);
+  child.stderr.emit("data", Buffer.from("terminated"));
+  child.emit("close", null);
+  assert.deepEqual(seen, []);
+});
+
+test("wake diagnostic caps retained stderr while appending a large chunk", () => {
+  const huge = "x".repeat(MAX_DIAGNOSTIC_LENGTH * 4);
+  const capped = appendDiagnostic("", huge);
+  assert.equal(capped.length, MAX_DIAGNOSTIC_LENGTH);
+  assert.equal(appendDiagnostic(capped, "more").length, MAX_DIAGNOSTIC_LENGTH);
+});
+
+test("wake diagnostic gives actionable guidance when PowerShell blocks scripts", () => {
+  const stderr =
+    "File wake.ps1 cannot be loaded because running scripts is disabled on this system. For more information, see about_Execution_Policies. PSSecurityException";
+  assert.equal(isPolicyBlocked(stderr), true);
+  assert.equal(formatWakeFailure(stderr), POLICY_GUIDANCE);
+});
+
+test(
+  "Windows PowerShell blocked-script case returns actionable guidance",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const fs = require("node:fs");
+    const os = require("node:os");
+    const path = require("node:path");
+    const { spawn } = require("node:child_process");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jiwa-policy-"));
+    const ps1 = path.join(dir, "blocked.ps1");
+    fs.writeFileSync(ps1, "Write-Output 'READY'\n");
+    try {
+      const child = spawn(
+        path.join(
+          process.env.SystemRoot,
+          "System32/WindowsPowerShell/v1.0/powershell.exe",
+        ),
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-ExecutionPolicy",
+          "Restricted",
+          "-File",
+          ps1,
+        ],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      );
+      const result = await new Promise((resolve) => {
+        watchWakeProcess(child, {
+          isCurrent: () => true,
+          onFail: (message, meta) => resolve({ message, meta }),
+        });
+      });
+      assert.equal(result.meta.blocked, true);
+      assert.equal(result.message, POLICY_GUIDANCE);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
