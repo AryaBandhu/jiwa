@@ -50,3 +50,77 @@ test("Hi Jiwa and Hello Jiwa wake Jiwa too", () => {
   assert.equal(listener.hear("Hi Jiwa", 0), "wake");
   assert.equal(listener.hear("hello jiwa open notepad", 1), "open notepad");
 });
+
+const {
+  readWakePreference,
+  serializeWakePreference,
+  decideWakeRestore,
+} = require("../app/wake");
+
+test("wake persistence parses legacy strings and structured JSON", () => {
+  assert.deepEqual(readWakePreference("off"), { mode: "off", provider: null });
+  assert.deepEqual(readWakePreference("local"), {
+    mode: "local",
+    provider: null,
+  });
+  assert.deepEqual(readWakePreference("live"), {
+    mode: "live",
+    provider: null,
+  });
+  assert.deepEqual(
+    readWakePreference(serializeWakePreference("live", "gemini")),
+    { mode: "live", provider: "gemini" },
+  );
+  assert.deepEqual(readWakePreference("invalid"), {
+    mode: "off",
+    provider: null,
+  });
+});
+
+test("wake restore skips startup when listener failed before READY (still off)", () => {
+  const saved = readWakePreference(serializeWakePreference("off"));
+  assert.deepEqual(decideWakeRestore(saved, { direct: true, provider: "gemini" }), {
+    action: "none",
+    mode: "off",
+    needsConfirm: false,
+  });
+});
+
+test("wake restore handles same provider, changed provider, and non-direct provider", () => {
+  const saved = readWakePreference(serializeWakePreference("live", "gemini"));
+  assert.deepEqual(
+    decideWakeRestore(saved, { direct: true, provider: "gemini" }),
+    { action: "start", mode: "live", needsConfirm: false },
+  );
+  assert.deepEqual(
+    decideWakeRestore(saved, { direct: true, provider: "openai" }),
+    { action: "confirm", mode: "live", needsConfirm: true },
+  );
+  assert.deepEqual(
+    decideWakeRestore(saved, { direct: false, provider: "openai" }),
+    { action: "saved", mode: "live", needsConfirm: false },
+  );
+  // Legacy "live" without recorded provider requires confirmation.
+  assert.deepEqual(
+    decideWakeRestore(readWakePreference("live"), {
+      direct: true,
+      provider: "gemini",
+    }),
+    { action: "confirm", mode: "live", needsConfirm: true },
+  );
+});
+
+test("wake restore keeps local mode after temporary session pause and clears on explicit off", () => {
+  const paused = readWakePreference(serializeWakePreference("local"));
+  assert.deepEqual(decideWakeRestore(paused, { direct: false }), {
+    action: "start",
+    mode: "local",
+    needsConfirm: false,
+  });
+  const turnedOff = readWakePreference(serializeWakePreference("off"));
+  assert.deepEqual(decideWakeRestore(turnedOff, { direct: true, provider: "gemini" }), {
+    action: "none",
+    mode: "off",
+    needsConfirm: false,
+  });
+});
