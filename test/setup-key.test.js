@@ -84,7 +84,7 @@ class Node {
   }
 }
 
-function openKeyScreen(settings = {}) {
+function openKeyScreen(settings = {}, connect) {
   const ids = new Map();
   const invoked = [];
   const sent = [];
@@ -121,7 +121,7 @@ function openKeyScreen(settings = {}) {
         invoked.push([name, ...args]);
         if (name === "settings") return prefs;
         if (name === "setup") return { step: "key" };
-        if (name === "connect") return prefs;
+        if (name === "connect") return connect ? connect(...args) : prefs;
       },
     },
   };
@@ -219,4 +219,153 @@ test("without bundled Whisper, setup says what voice needs and that typing works
   );
   assert.match(screen.view.text, /you can type your requests/);
   assert.equal(screen.find("button", "Continue").disabled, false);
+});
+
+// From the setup window to the saved preferences, in the order of the connect
+// handler in main.js: check the form, ask the service, write only after both
+// pass. The services are stand-ins; no key leaves this test.
+test("setup keeps a working connection through a refused AI/ML API key and switches once", async (t) => {
+  const {
+    availableKey,
+    readKey,
+    saveConfig,
+    slots,
+    takeProviderEnvironment,
+  } = require("../app/providers");
+  const { checkKey } = require("../app/connections");
+  const storage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (s) => Buffer.from(s),
+    decryptString: (b) => b.toString(),
+  };
+  const routerKey = "sk-or-v1-synthetic-working-key";
+  const aimlapiKey = "synthetic-aimlapi-key";
+  // No AI/ML API key in the environment, only a saved OpenRouter connection.
+  const env = takeProviderEnvironment({ PATH: "/usr/bin" });
+  assert.equal(env.AIMLAPI_API_KEY, undefined);
+  let config = {
+    provider: "openrouter",
+    models: { openrouter: "openai/gpt-6.1-terra" },
+    routerSecret: Buffer.from(routerKey).toString("base64"),
+    onboarded: true,
+    reviewMode: "matters",
+  };
+  const provider = () =>
+    config.provider || availableKey(config, env) || "chatgpt";
+  const switches = [];
+  const write = (next) => {
+    if (next.provider !== config.provider) switches.push(next.provider);
+    config = next;
+  };
+  let aimlapiStatus = 403;
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const { host, pathname } = new URL(url);
+    requests.push({ host, authorization: init.headers.Authorization });
+    if (host === "api.aimlapi.com" && pathname === "/v1/chat/completions")
+      return Response.json({}, { status: aimlapiStatus });
+    if (host === "openrouter.ai" && pathname === "/api/v1/key")
+      return Response.json(
+        {},
+        {
+          status:
+            init.headers.Authorization === "Bearer " + routerKey ? 200 : 401,
+        },
+      );
+    throw Error("Unexpected request to " + host);
+  });
+  const connect = async ({ connection, model, key = "" }) => {
+    const same = connection === provider() && config.provider;
+    const prefs = {
+      ...config,
+      provider: connection,
+      model,
+      key: key.trim(),
+      preferences: config.preferences || "",
+      reviewMode: config.reviewMode,
+    };
+    try {
+      const next = saveConfig(config, prefs, storage, env);
+      const secret = readKey(connection, next, storage, env);
+      if (slots[connection] && (key || !same))
+        await checkKey(connection, model, secret);
+      write(next);
+      return next;
+    } catch (error) {
+      // As an IPC rejection reaches the window.
+      throw Error(
+        "Error invoking remote method 'connect': Error: " + error.message,
+      );
+    }
+  };
+  // The connection in place works before anything changes.
+  const stillWorks = async () => {
+    assert.equal(provider(), "openrouter");
+    const key = readKey("openrouter", config, storage, env);
+    assert.equal(key, routerKey);
+    await checkKey("openrouter", config.models.openrouter, key);
+  };
+  await stillWorks();
+  const before = structuredClone(config);
+
+  const screen = openKeyScreen({ provider: "openrouter" }, connect);
+  await settle();
+  const next = screen.find("button", "Continue");
+  screen.type(aimlapiKey);
+  screen.find("button", "AI/ML API").click();
+  assert.equal(next.disabled, false);
+
+  // AI/ML API refuses the key.
+  next.click();
+  await settle();
+  await settle();
+  assert.match(screen.view.text, /AI\/ML API didn’t accept this key/);
+  assert.match(screen.view.text, /Not accepted/);
+  assert.equal(next.text, "Try again");
+  assert.equal(next.disabled, false);
+  assert.equal(
+    screen.sent.some(([name]) => name === "close"),
+    false,
+  );
+  assert.deepEqual(config, before);
+  assert.equal(config.aimlapiSecret, undefined);
+  assert.deepEqual(switches, []);
+  await stillWorks();
+
+  // The same key, accepted this time.
+  aimlapiStatus = 200;
+  next.click();
+  await settle();
+  await settle();
+  assert.deepEqual(screen.sent.at(-1), ["close"]);
+  assert.deepEqual(switches, ["aimlapi"]);
+  assert.equal(provider(), "aimlapi");
+  assert.equal(readKey("aimlapi", config, storage, env), aimlapiKey);
+  assert.equal(config.routerSecret, before.routerSecret);
+
+  const connects = JSON.parse(
+    JSON.stringify(screen.invoked.filter(([name]) => name === "connect")),
+  );
+  const attempt = [
+    "connect",
+    {
+      connection: "aimlapi",
+      model: "openai/gpt-6.1-terra",
+      key: aimlapiKey,
+    },
+  ];
+  assert.deepEqual(connects, [attempt, attempt]);
+  // The AI/ML API key only ever went to AI/ML API; OpenRouter's only to OpenRouter.
+  assert.deepEqual(
+    requests.filter((r) => r.host === "api.aimlapi.com"),
+    [
+      { host: "api.aimlapi.com", authorization: "Bearer " + aimlapiKey },
+      { host: "api.aimlapi.com", authorization: "Bearer " + aimlapiKey },
+    ],
+  );
+  for (const r of requests.filter((r) => r.host !== "api.aimlapi.com"))
+    assert.deepEqual(r, {
+      host: "openrouter.ai",
+      authorization: "Bearer " + routerKey,
+    });
 });
