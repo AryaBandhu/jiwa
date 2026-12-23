@@ -93,8 +93,30 @@ jobs:
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             Jiwa-*-mac-arm64.dmg Jiwa-*-mac-arm64.zip latest-mac.yml Jiwa-Mac-AppleSilicon.dmg
 
+  linux:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the AppImage and tar.gz for Linux x64
+        run: npm run dist:linux
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            Opensky-*-linux-x64.AppImage Jiwa-*-linux-x64.tar.gz
+
   publish:
-    needs: [windows, mac]
+    needs: [windows, mac, linux]
     runs-on: ubuntu-latest
     steps:
       - name: Verify uploaded files and publish
@@ -108,5 +130,6 @@ jobs:
                 (["Jiwa-\($v)-win-x64-Setup.exe", "Jiwa-\($v)-win-x64-Setup.exe.blockmap",
                   "Jiwa-\($v)-win-x64.zip", "Jiwa-Windows-Setup.exe", "Jiwa-Windows-Portable.zip",
                   "Jiwa-\($v)-mac-arm64.dmg", "Jiwa-\($v)-mac-arm64.zip", "Jiwa-Mac-AppleSilicon.dmg",
+                  "Opensky-\($v)-linux-x64.AppImage", "Jiwa-\($v)-linux-x64.tar.gz",
                   "latest.yml", "latest-mac.yml"] - $files | length == 0))'
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
