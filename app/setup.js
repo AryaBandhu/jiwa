@@ -551,6 +551,8 @@ const screens = {
   key() {
     let service,
       choice,
+      // Chosen by name, for keys that don't say where they're from.
+      named = null,
       mine = token;
     const field = h("input.field", {
       type: "text",
@@ -587,11 +589,34 @@ const screens = {
       },
       { disabled: true },
     );
+    // Models that don't hear you directly need Whisper here to turn speech
+    // into text. Typing always works.
+    const voiceNote = h("div");
+    function listening() {
+      voiceNote.replaceChildren(
+        ...(choice && !choice.live
+          ? [
+              tip(
+                prefs.packagedVoice
+                  ? tr(
+                      "Voice is turned into text by Whisper on {computer}, then only the text goes to {service}. If Whisper can’t start, you can still type.",
+                      { computer: here(), service: service.name },
+                    )
+                  : tr(
+                      "Voice needs whisper-server running on {computer}, because this version doesn’t include Whisper. Until then, you can type your requests.",
+                      { computer: here() },
+                    ),
+              ),
+            ]
+          : []),
+      );
+    }
     function pick(found) {
       service = found;
       tag.replaceChildren(h("i.st.ok"), service.name);
       privacy();
       choice = service.models[0];
+      listening();
       below.replaceChildren(
         choices(
           tr("Model"),
@@ -606,10 +631,16 @@ const screens = {
             choice = service.models.find(
               (m) => m.connection + " " + m.id === value,
             );
+            listening();
           },
         ),
+        voiceNote,
       );
-      next.disabled = false;
+      next.disabled = !field.value.trim();
+    }
+    function select(found) {
+      named = found;
+      read();
     }
     function privacy() {
       note.replaceChildren(
@@ -664,26 +695,41 @@ const screens = {
             ),
           ),
         );
-      below.replaceChildren(
+      // Choosing a service and getting a key from its website are separate,
+      // so a key without a prefix can still be connected.
+      const from = h(
+        ".from",
+        null,
+        known.unknown
+          ? tr(
+              "Opensky doesn’t recognize this key. Choose the service it’s from.",
+            )
+          : tr("Works with keys from these. Choose yours, then paste its key."),
         h(
-          ".from",
+          ".chips",
           null,
-          known.unknown
-            ? tr("Opensky doesn’t recognize this key. It works with keys from")
-            : tr("Works with keys from these. Choose one to get a key."),
-          h(
-            ".chips",
-            null,
-            ...services.map((s) =>
-              h(
-                "button",
-                { onclick: () => sky.invoke("getKey", s.keyPage) },
-                s.name,
-              ),
+          ...services.map((s) =>
+            h(
+              "button",
+              {
+                "aria-pressed": String(s === named),
+                onclick: () => select(s),
+              },
+              s.name,
             ),
           ),
         ),
+        named &&
+          link(tr("Get a key from {service}", { service: named.name }), () =>
+            sky.invoke("getKey", named.keyPage),
+          ),
       );
+      if (named && value) {
+        pick(named);
+        below.prepend(from);
+        return;
+      }
+      below.replaceChildren(from);
     }
     field.oninput = read;
     field.onkeydown = (event) => {

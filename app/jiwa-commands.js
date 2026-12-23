@@ -154,4 +154,17 @@ function splitCommand(s) {
 // A later command that only makes sense after the current one.
 const followUp =
   /^(?:phir|fir|then|and then|aur phir|uske baad|iske baad|फिर|उसके बाद) +(.+)$/i;
-module.exports = { translateCommand, search, splitCommand, followUp };
+// Dictation uses Windows speech through PowerShell. On a Mac, voice goes to the
+// bar, which turns speech into text with local Whisper or a live model.
+function dictationFor(op, direct, platform = process.platform) {
+  if (op !== "dictate" && (op !== "voice" || direct)) return "";
+  if (platform === "win32") return "windows";
+  return op === "dictate" ? "unavailable" : "";
+}
+module.exports = {
+  translateCommand,
+  search,
+  splitCommand,
+  followUp,
+  dictationFor,
+};
