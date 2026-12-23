@@ -17,7 +17,10 @@ const looks = {
 };
 window.readPulse((event) => {
   const card = $("card");
-  if (!event) return card.classList.remove("shown");
+  if (!event) {
+    card.className = "";
+    return;
+  }
   const [tone, title] = looks[event.kind] || ["", "Jiwa"];
   card.className = tone;
   $("title").textContent = title;
@@ -49,6 +52,9 @@ function chime(kind) {
   soften.type = "lowpass";
   soften.frequency.value = 3800;
   out.connect(soften).connect(audio.destination);
+  const nodes = [out, soften];
+  let lastTone;
+  let lastEnd = start;
   notes.forEach((frequency, i) => {
     const at = start + i * 0.12;
     // A pure tone with faint overtones sounds like a soft bell, not a beep.
@@ -65,9 +71,31 @@ function chime(kind) {
       env.gain.exponentialRampToValueAtTime(level, at + 0.015);
       env.gain.exponentialRampToValueAtTime(0.0001, at + ring);
       tone.connect(env).connect(out);
+      const stopAt = at + ring + 0.05;
       tone.start(at);
-      tone.stop(at + ring + 0.05);
+      tone.stop(stopAt);
+      nodes.push(tone, env);
+      if (stopAt >= lastEnd) {
+        lastEnd = stopAt;
+        lastTone = tone;
+      }
     }
   });
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    clearTimeout(fallback);
+    for (const node of nodes) {
+      try {
+        node.disconnect();
+      } catch {}
+    }
+  };
+  const fallback = setTimeout(
+    cleanup,
+    Math.ceil((lastEnd - audio.currentTime) * 1000) + 250,
+  );
+  if (lastTone) lastTone.onended = cleanup;
 }
 window.readChime(chime);

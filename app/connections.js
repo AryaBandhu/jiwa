@@ -35,10 +35,13 @@ class Refused extends Error {
 async function checkKey(id, model, key, request = fetch) {
   const service = serviceName(id);
   const values = { service };
-  const [url, header] = checks[id]?.(encodeURIComponent(model)) || [
-    probes[id] || probes.trustedrouter,
-  ];
-  const init = checks[id]
+  const hasCheck = Object.hasOwn(checks, id);
+  const hasProbe = Object.hasOwn(probes, id);
+  if (!hasCheck && !hasProbe) throw new Error("Unsupported provider.");
+  const [url, header] = hasCheck
+    ? checks[id](encodeURIComponent(model))
+    : [probes[id]];
+  const init = hasCheck
     ? {}
     : {
         method: "POST",
@@ -66,7 +69,11 @@ async function checkKey(id, model, key, request = fetch) {
   const { status } = response;
   // AI/ML API answers a bad key with more than 401, so only 2xx counts.
   const strict = id === "aimlapi";
-  if (status === 401 || ((header || strict) && [400, 403].includes(status)))
+  if (
+    status === 401 ||
+    status === 403 ||
+    ((header || strict) && status === 400)
+  )
     throw new Refused(
       "{service} didn’t accept this key. Copy the whole key and try again.",
       values,
@@ -110,11 +117,16 @@ async function serverRequest(root, path, key, request, data, ms = 8000) {
     redirect: "error",
     signal: AbortSignal.timeout(ms),
   });
-  if (response.status === 401 || response.status === 403)
+  if (response.status === 401 || response.status === 403) {
+    response.body?.cancel?.().catch(() => {});
     throw new Refused(
       "This server needs a key, or didn’t accept the one you entered.",
     );
-  if (!response.ok) throw Error("The server returned " + response.status);
+  }
+  if (!response.ok) {
+    response.body?.cancel?.().catch(() => {});
+    throw Error("The server returned " + response.status);
+  }
   return response.json();
 }
 async function sees(root, model, key, request) {
@@ -140,7 +152,7 @@ async function sees(root, model, key, request) {
           },
         ],
       },
-      60000,
+      15000,
     );
     const text = reply?.choices?.[0]?.message?.content;
     return typeof text === "string" && /red\b[\s\S]*\bblue/i.test(text);

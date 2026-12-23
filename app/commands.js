@@ -182,7 +182,7 @@ function normalizeShortcut(value) {
 // Workflows also accept these prefixes but their values are case-sensitive.
 function withoutCommandPrefix(input) {
   return input
-    .replace(/^(?:hey,?\s+)?open\s*sky,?\s+/i, "")
+    .replace(/^(?:hey,?\s+)?(?:open\s*sky|jiwa),?\s+/i, "")
     .replace(/^(?:please,?\s+)?(?:can|could)\s+you\s+/i, "")
     .replace(/^please,?\s+/i, "");
 }
@@ -322,7 +322,7 @@ function local(input, language, platform = process.platform) {
   }
   if (text === "click") return { action: "click" };
   const record = /^record (\d+)(?: seconds?)?$/.exec(text);
-  if (record) return { action: "record", seconds: +record[1] };
+  if (record) return { action: "record", seconds: Math.min(60, +record[1]) };
   return quickCommand(input, language);
 }
 
@@ -344,22 +344,30 @@ function correctedLaunch(input, language, platform = process.platform) {
 function declinedAction(input) {
   const words = spoken(input).replace(/^(?:jiwa|bhai|please)[, ]+/, "");
   if (/^(?:type|likho|लिखो|write|dictate)\s/i.test(words)) return false;
-  // Inspect the whole request before splitting. Quoted dictation is data.
-  const clauses = words.split(
-    /(?:^|[,; ]+)(?:type|likho|लिखो|write|dictate)\s/iu,
-  )[0];
+  // Inspect the whole request before splitting. Quoted dictation is data,
+  // unless the dictation verb itself is directly negated (e.g. "mat likho").
+  const dictate = /(?:^|[,; ]+)(?:type|likho|लिखो|write|dictate)\s/iu.exec(
+    words,
+  );
+  const clauses =
+    dictate &&
+    !/(?:^|[\s,;])(?:don['’]?t|do not|never|not|mat|nahi|nahin|मत|नहीं)$/iu.test(
+      words.slice(0, dictate.index),
+    )
+      ? words.slice(0, dictate.index)
+      : words;
   if (
-    /(?:^|[\s,;])(?:don['’]?t|do not|never|not|mat|nahi|nahin|मत|नहीं)\s+(?:open|launch|start|close|click|hover|play|pause|mute|unmute|reload|refresh|scroll|send|share|post|pay|buy|publish|attach|schedule|remember|research|resume|run|arrange|delete|search|minimi[sz]e|move|split|tile|turn|activate|enable|disable|kholo|khol|kholna|karo|kar|chalao|lagao|bhejo|खोलो|करो|भेजो|खोलना|चलाओ|क्लिक|स्क्रॉल|म्यूट|रीलोड|रिफ्रेश)(?:\s|$)/iu.test(
+    /(?:^|[\s,;])(?:don['’]?t|do not|never|not|mat|nahi|nahin|मत|नहीं)\s+(?:open|launch|start|close|click|hover|play|pause|mute|unmute|reload|refresh|scroll|send|share|post|pay|buy|publish|attach|schedule|remember|research|resume|run|arrange|delete|search|minimi[sz]e|move|split|tile|turn|activate|enable|disable|kholo|khol|kholna|karo|kar|chalao|lagao|bhejo|band|likho|खोलो|करो|भेजो|खोलना|चलाओ|क्लिक|स्क्रॉल|म्यूट|रीलोड|रिफ्रेश|बंद|लिखो)(?:\s|[।.!?]|$)/iu.test(
       clauses,
     )
   )
     return true;
   return (
-    /^(?:do not|don['’]?t|never) (?:open|launch|start|click|close|send|delete|type|arrange|tile|move|swap|undo|split|scroll|put|snap|restore)\b/i.test(
-      words,
+    /(?:^|[\s,;])(?:do not|don['’]?t|never)\s+(?:open|launch|start|click|close|send|delete|type|arrange|tile|move|swap|undo|split|scroll|put|snap|restore|band|likho|बंद|लिखो)(?:\s|[।.!?]|$)/iu.test(
+      clauses,
     ) ||
-    /(?:^|\s)(?:mat|मत) (?:kholo|khol|karo|kar|click|bhejo|lagao|laga|rakho|scroll|खोलो|खोल|करो|कर|भेजो|क्लिक|लगाओ|लगा|रखो)(?:\s|[।.!?]|$)/iu.test(
-      words,
+    /(?:^|[\s,;])(?:mat|मत)\s+(?:kholo|khol|karo|kar|click|bhejo|lagao|laga|rakho|scroll|band|likho|खोलो|खोल|करो|कर|भेजो|क्लिक|लगाओ|लगा|रखो|बंद|लिखो)(?:\s|[।.!?]|$)/iu.test(
+      clauses,
     )
   );
 }

@@ -484,6 +484,8 @@ function windowsBackend() {
       if (iconic(h) || zoomed(h)) {
         show(h, 9);
         await wait(260);
+        await check();
+        if (!same()) throw Error("Window changed. Try again.");
       }
       const { work, full } = display(h, area);
       const box = placement(op, work);

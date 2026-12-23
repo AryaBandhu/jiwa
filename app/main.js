@@ -30,6 +30,7 @@ if (waylandOnly && !wayland) {
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { randomUUID } = require("node:crypto");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -237,27 +238,37 @@ async function account(login) {
     const url = new URL(authUrl);
     if (url.origin !== "https://auth.openai.com")
       throw Error("Unexpected sign-in location.");
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(Error("Sign-in timed out. Try again.")),
-        180000,
-      );
-      client.onError = (message) => {
-        clearTimeout(timer);
-        reject(Error(message));
-      };
-      client.onEvent = ({ method, params }) => {
-        if (method !== "account/login/completed" || params.loginId !== loginId)
-          return;
-        clearTimeout(timer);
-        if (params.success) resolve(true);
-        else reject(Error("Sign-in was cancelled."));
-      };
-      shell.openExternal(authUrl).catch((e) => {
-        clearTimeout(timer);
-        reject(e);
+    let signInTimer;
+    try {
+      await new Promise((resolve, reject) => {
+        signInTimer = setTimeout(
+          () => reject(Error("Sign-in timed out. Try again.")),
+          180000,
+        );
+        const closeClient = client.close.bind(client);
+        client.close = (...args) => {
+          clearTimeout(signInTimer);
+          return closeClient(...args);
+        };
+        client.onError = (message) => {
+          clearTimeout(signInTimer);
+          reject(Error(message));
+        };
+        client.onEvent = ({ method, params }) => {
+          if (method !== "account/login/completed" || params.loginId !== loginId)
+            return;
+          clearTimeout(signInTimer);
+          if (params.success) resolve(true);
+          else reject(Error("Sign-in was cancelled."));
+        };
+        shell.openExternal(authUrl).catch((e) => {
+          clearTimeout(signInTimer);
+          reject(e);
+        });
       });
-    });
+    } finally {
+      clearTimeout(signInTimer);
+    }
     return await list();
   } finally {
     client.close();
@@ -305,7 +316,8 @@ let bar,
   escapeTimer,
   idleTimer,
   clearMarks,
-  stopActiveWatch;
+  stopActiveWatch,
+  stopDisplayWatch;
 // A custom port means someone runs their own speech server.
 let whisper = null;
 const packagedPrograms = (name) =>
@@ -547,7 +559,7 @@ const guard = new Guard({
       onStop: () => stop(),
       onVisible: (visible) => {
         ui("review", visible);
-        visibility.review(visible);
+        visibility?.review(visible);
       },
       onShortcut: () => {
         keyboard = true;
@@ -587,13 +599,21 @@ function reviewMode() {
 let answer, answered;
 async function canHearAnswer(signal) {
   if (!voice || !whisperLanguage(config.language)) return false;
-  return Promise.race([
-    ready("whisper", fetch, signal).then(
-      () => true,
-      () => false,
-    ),
-    delay(600).then(() => false),
-  ]);
+  let timer;
+  try {
+    return await Promise.race([
+      ready("whisper", fetch, signal).then(
+        () => true,
+        () => false,
+      ),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), 600);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 function listenForAnswer({ words, answer: reply, level }) {
   const language = languageCode(config.language);
@@ -656,7 +676,8 @@ const metrics = require("./analytics").analytics({
       busy ||
       voice ||
       hub?.occupied() ||
-      ((hub?.window.isFocused() || bar?.isFocused()) &&
+      (((hub?.window && !hub.window.isDestroyed() && hub.window.isFocused()) ||
+        (bar && !bar.isDestroyed() && bar.isFocused())) &&
         require("electron").powerMonitor.getSystemIdleTime() < 60)
     ),
 });
@@ -727,8 +748,34 @@ async function checkForUpdates() {
   }
   await updates.check();
 }
+function writeAtomic(file, content) {
+  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  let fd;
+  let created = false;
+  let renamed = false;
+  try {
+    fd = fs.openSync(tmp, "wx", 0o600);
+    created = true;
+    fs.writeFileSync(fd, content);
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.renameSync(tmp, file);
+    renamed = true;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {}
+    }
+    if (created && !renamed) {
+      try {
+        fs.rmSync(tmp, { force: true });
+      } catch {}
+    }
+  }
+}
 function write(next) {
-  fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
+  writeAtomic(configPath, JSON.stringify(next));
   config = next;
 }
 // The text of a setting's window never decides more than that setting.
@@ -771,7 +818,7 @@ function settings() {
   return {
     version: app.getVersion(),
     packaged: app.isPackaged,
-    automaticUpdates: config.automaticUpdates === true,
+    automaticUpdates: config.automaticUpdates !== false,
     updateProgress,
     provider: connection,
     configured: configured(),
@@ -969,7 +1016,11 @@ handle("connect", async (choice) => {
   next.routerAudio =
     connection === "openrouter" &&
     !whisper &&
-    !!routerList?.find((m) => m.id === model)?.audio;
+    (routerList
+      ? !!routerList.find((m) => m.id === model)?.audio
+      : same && model === modelSettings(config, providerEnv).openrouter
+        ? !!config.routerAudio
+        : false);
   next.onboarded = !!config.onboarded;
   if (!same) {
     next.shareDesktop = false;
@@ -1041,11 +1092,13 @@ handle("models", async () => {
 });
 const openMicrophone = () => {
   if (process.platform === "win32")
-    return shell.openExternal("ms-settings:privacy-microphone");
+    return shell.openExternal("ms-settings:privacy-microphone").catch(() => {});
   if (mac)
-    return shell.openExternal(
-      "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
-    );
+    return shell
+      .openExternal(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+      )
+      .catch(() => {});
 };
 const oldAccess =
   mac && app.isPackaged
@@ -1061,15 +1114,19 @@ handle("permissions", async (action) => {
   if (action === "input" && mac) {
     systemPreferences.isTrustedAccessibilityClient(true);
     if (!systemPreferences.isTrustedAccessibilityClient(false))
-      shell.openExternal(
-        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-      );
+      shell
+        .openExternal(
+          "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+        )
+        .catch(() => {});
   }
   if (action === "input" && driver.gnome) await testSharing();
   if (action === "screen" && mac)
-    shell.openExternal(
-      "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-    );
+    shell
+      .openExternal(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+      )
+      .catch(() => {});
   // Ask with the system's own prompt. A “no” comes back as the new state.
   if (action === "askMic" && mac)
     await requestMicrophone(systemPreferences, null).catch(() => {});
@@ -1080,15 +1137,17 @@ handle("permissions", async (action) => {
       cleared && permissionState().mic === "allow" ? null : openMicrophone,
     ).catch(() => {});
   if (action === "mic" && process.platform === "win32")
-    shell.openExternal("ms-settings:privacy-microphone");
+    shell.openExternal("ms-settings:privacy-microphone").catch(() => {});
   if (action === "help" && linux)
-    shell.openExternal(
-      "https://github.com/" +
-        /github\.com\/([^/]+\/[^/.]+)/.exec(
-          require("../package.json").repository.url,
-        )[1] +
-        "#readme",
-    );
+    shell
+      .openExternal(
+        "https://github.com/" +
+          /github\.com\/([^/]+\/[^/.]+)/.exec(
+            require("../package.json").repository.url,
+          )[1] +
+          "#readme",
+      )
+      .catch(() => {});
   return permissionState();
 });
 // One check for everything. The picture is measured here and then dropped.
@@ -1239,7 +1298,7 @@ function watchEscape() {
       const now = Date.now();
       if (now - escapeTime < 1000) {
         stop();
-        bar.hide();
+        if (bar && !bar.isDestroyed()) bar.hide();
       } else {
         stop();
         watchEscape();
@@ -1260,10 +1319,15 @@ function clearOverlay() {
     overlay.webContents.send("clear");
   }
 }
+function clearRequests(reason = "Cancelled") {
+  for (const finish of [...requests.values()]) finish(null, reason);
+  requests.clear();
+}
 function cancel() {
   attempts.clear();
   if (planProgress) showPlan(null);
   memoryInput = "";
+  clearRequests();
   // Whisper interrupts at speech onset, before we know the next command.
   guard.reset(numbers.active || !!choice.task);
   disarm();
@@ -1275,6 +1339,7 @@ function stop(message = "") {
   choice.clear();
   lastLaunch = undefined;
   pendingPlan = null;
+  pointerAreas.clear();
   tabReader?.stop();
   dropChain();
   numbers.clear();
@@ -1388,7 +1453,7 @@ function arm() {
         reading = false;
       }
       if (id !== monitor) return;
-      if (bar.isDestroyed()) return disarm();
+      if (!bar || bar.isDestroyed()) return disarm();
       if (moved(current) || driver.typing() || bar.isFocused()) {
         live?.interrupt();
         finish(tr("Paused. You took over."), "paused");
@@ -1401,7 +1466,13 @@ let requestId = 0;
 const requests = new Map();
 // Only the bar captures the screen. No other window may hand in a picture.
 ipcMain.on("result", (event, id, value, error) => {
-  if (ours(event)) requests.get(id)?.(value, error);
+  if (
+    bar &&
+    !bar.isDestroyed() &&
+    event.sender === bar.webContents &&
+    event.senderFrame === bar.webContents.mainFrame
+  )
+    requests.get(id)?.(value, error);
 });
 async function capture() {
   const output = await driver.monitor();
@@ -1455,14 +1526,26 @@ async function grab(kind, arg) {
     let img = await capture();
     const { width, height } = img.getSize();
     if (kind === "crop") {
-      const x = Math.floor((width * arg.x) / 1000),
-        y = Math.floor((height * arg.y) / 1000);
+      const x = Math.max(
+          0,
+          Math.min(width - 1, Math.floor((width * arg.x) / 1000)),
+        ),
+        y = Math.max(
+          0,
+          Math.min(height - 1, Math.floor((height * arg.y) / 1000)),
+        );
       return img
         .crop({
           x,
           y,
-          width: Math.max(1, Math.floor((width * arg.w) / 1000)),
-          height: Math.max(1, Math.floor((height * arg.h) / 1000)),
+          width: Math.max(
+            1,
+            Math.min(width - x, Math.floor((width * arg.w) / 1000)),
+          ),
+          height: Math.max(
+            1,
+            Math.min(height - y, Math.floor((height * arg.h) / 1000)),
+          ),
         })
         .toDataURL();
     }
@@ -1586,7 +1669,7 @@ function progress(text) {
   if (Object.hasOwn(steps, text)) return status(tr(steps[text]));
   ui("answering", text);
 }
-let executing;
+let batchActive = false;
 function spokenDesktop(text) {
   const direct = desktopRequest(text);
   if (direct) return direct;
@@ -1889,13 +1972,13 @@ async function act(steps, localOnly = false, expectedWindow) {
 // A workflow resolves names as the desktop changes. Keep ownership of the
 // desktop and the expected pointer for the entire sequence, including waits.
 async function runBatch(steps, localOnly, resolveStep, expectedWindow) {
-  if (executing === epoch || reviewing())
+  if (batchActive || reviewing())
     throw Error("Paused · Another action is pending.");
-  const token = (executing = epoch);
+  batchActive = true;
   try {
     return await execute(steps, localOnly, resolveStep, expectedWindow);
   } finally {
-    if (executing === token) executing = undefined;
+    batchActive = false;
   }
 }
 async function keyboardTarget(signal, expected, check) {
@@ -1925,7 +2008,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
     if (token !== epoch) throw Error("Cancelled");
     if (
       movedDuringAction(mode, last, current) ||
-      bar.isFocused() ||
+      (bar && !bar.isDestroyed() && bar.isFocused()) ||
       driver.typing()
     )
       throw Error("Paused · You took control");
@@ -2520,7 +2603,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         if (token !== epoch) return;
         const file = path.join(
           app.getPath("videos"),
-          "Opensky-" + Date.now() + ".webm",
+          "Jiwa-" + Date.now() + ".webm",
         );
         await fs.promises.writeFile(file, Buffer.from(data));
         result = localOnly
@@ -3402,13 +3485,15 @@ const links = {
     "#readme",
 };
 handle("getKey", (id) => {
-  if (Object.hasOwn(links, id)) return shell.openExternal(links[id]);
+  if (Object.hasOwn(links, id))
+    return shell.openExternal(links[id]).catch(() => {});
 });
 ipcMain.on("resize", (event, width, height) => {
   if (
     !bar ||
     bar.isDestroyed() ||
     event.sender !== bar.webContents ||
+    event.senderFrame !== bar.webContents.mainFrame ||
     !Number.isFinite(width) ||
     !Number.isFinite(height)
   )
@@ -3427,9 +3512,20 @@ const inputIssues = {
     "The microphone stopped sending audio. Check your input and try again.",
 };
 ipcMain.on("stop", (event, reason) => {
+  const fromBar =
+    bar &&
+    !bar.isDestroyed() &&
+    event.sender === bar.webContents &&
+    event.senderFrame === bar.webContents.mainFrame;
+  const fromHub =
+    hub?.window &&
+    !hub.window.isDestroyed() &&
+    event.sender === hub.window.webContents &&
+    event.senderFrame === hub.window.webContents.mainFrame;
+  if (!fromBar && !fromHub && !setup?.owns(event)) return;
   if (setup?.trial) return setup.failedTrial();
   if (
-    event.sender === bar?.webContents &&
+    fromBar &&
     typeof reason === "string" &&
     Object.hasOwn(inputIssues, reason)
   ) {
@@ -3446,7 +3542,13 @@ ipcMain.on("stop", (event, reason) => {
   stop();
 });
 ipcMain.on("quit", (event) => {
-  if (event.sender === bar?.webContents) app.quit();
+  if (
+    bar &&
+    !bar.isDestroyed() &&
+    event.sender === bar.webContents &&
+    event.senderFrame === bar.webContents.mainFrame
+  )
+    app.quit();
 });
 ipcMain.on("hide", (event) => {
   if (!ours(event)) return;
@@ -3457,9 +3559,16 @@ ipcMain.on("hide", (event) => {
 const { loudness } = require("./wave");
 let lastMeter = 0;
 ipcMain.on("audio", (event, bytes) => {
-  if (!bar || bar.isDestroyed() || event.sender !== bar.webContents) return;
+  if (
+    !bar ||
+    bar.isDestroyed() ||
+    event.sender !== bar.webContents ||
+    event.senderFrame !== bar.webContents.mainFrame ||
+    !ArrayBuffer.isView(bytes)
+  )
+    return;
   if (setup?.trial) return setup.audio(bytes);
-  if (!voice || bytes?.byteLength !== (live?.rate || 24000) / 25) return;
+  if (!voice || bytes.byteLength !== (live?.rate || 24000) / 25) return;
   if (awaitingMic) {
     awaitingMic = false;
     hub?.notify(
@@ -3495,7 +3604,13 @@ ipcMain.on("audio", (event, bytes) => {
   }
 });
 ipcMain.handle("voice", async (event, automatic = false) => {
-  if (event.sender !== bar?.webContents) return;
+  if (
+    !bar ||
+    bar.isDestroyed() ||
+    event.sender !== bar.webContents ||
+    event.senderFrame !== bar.webContents.mainFrame
+  )
+    return;
   // Trying the voice in setup uses the same microphone, and nothing else.
   if (setup?.trial) {
     if (mac) {
@@ -3638,6 +3753,7 @@ ipcMain.on("warm", (event) => {
         live = null;
       }
     };
+    clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       if (live === candidate) {
         candidate.close();
@@ -3670,7 +3786,14 @@ function runWorkflow(input, voice, failed) {
 // Only direct bar submissions can run these commands. Never fall through
 // to model requests, numbered controls or the normal desktop driver.
 async function waylandCommand(event, input) {
-  if (!bar?.isFocused() || event.sender !== bar.webContents) return;
+  if (
+    !bar ||
+    bar.isDestroyed() ||
+    !bar.isFocused() ||
+    event.sender !== bar.webContents ||
+    event.senderFrame !== bar.webContents.mainFrame
+  )
+    return;
   const step = shortcuts.match(input, config.language);
   if (!["scroll", "copy_region", "open", "label"].includes(step?.action))
     return end("note", tr(localOnlyMessage));
@@ -3719,7 +3842,14 @@ async function waitInputRelease(token) {
   });
 }
 ipcMain.on("command", (event, input) => {
-  if (event.sender !== bar?.webContents || typeof input !== "string") return;
+  if (
+    (bar && bar.isDestroyed()) ||
+    event.sender !== bar?.webContents ||
+    event.senderFrame !== bar?.webContents?.mainFrame ||
+    typeof input !== "string" ||
+    input.length > 5000
+  )
+    return;
   if (!input.trim()) return;
   if (waylandOnly) return waylandCommand(event, input);
   request = input;
@@ -3736,7 +3866,14 @@ async function submitBar(input) {
 // Buttons in the bar only name a step. They never carry a request or approve.
 let confirmUpdate;
 ipcMain.on("next", (event, act) => {
-  if (event.sender !== bar?.webContents || typeof act !== "string") return;
+  if (
+    !bar ||
+    bar.isDestroyed() ||
+    event.sender !== bar.webContents ||
+    event.senderFrame !== bar.webContents.mainFrame ||
+    typeof act !== "string"
+  )
+    return;
   const answer = confirmUpdate;
   confirmUpdate = null;
   answer?.(act === "update");
@@ -3765,7 +3902,7 @@ ipcMain.on("next", (event, act) => {
     return release()
       .then(() => {
         if (token !== epoch || !voice || busy) return;
-        if (bar.isFocused()) {
+        if (bar && !bar.isDestroyed() && bar.isFocused()) {
           bar.hide();
           bar.showInactive();
         }
@@ -3785,7 +3922,7 @@ ipcMain.on("next", (event, act) => {
       ? request
       : "Carry on with this request. Part of it may already be done, so look at the screen first: " +
           request,
-  );
+  ).catch(() => {});
 });
 // Windows: a Chrome window already showing the site gets the new address in
 // that tab. False means open a new tab as usual.
@@ -4054,14 +4191,14 @@ async function run(input, after) {
         return;
       }
       const client = connect();
-      const request = client.ask(
+      const askRequest = client.ask(
         after
           ? `Already done: "${after}". It is on the screen now. Next: ${input}`
           : input,
       );
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
-      await request.catch((e) => {
+      await askRequest.catch((e) => {
         if (requestEpoch === epoch) client.fail(e.message);
       });
     }
@@ -4094,7 +4231,7 @@ function windowFor(file, options) {
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
-  win.loadFile(path.join(__dirname, file + ".html"));
+  win.loadFile(path.join(__dirname, file + ".html")).catch(() => {});
   return win;
 }
 function cleanup() {
@@ -4102,11 +4239,15 @@ function cleanup() {
   stopSpaceWatch?.();
   dropChain();
   numbers.clear();
+  clearRequests();
+  pointerAreas.clear();
   guard.reset();
   epoch++;
   disarm();
   stopActiveWatch?.();
   stopActiveWatch = null;
+  stopDisplayWatch?.();
+  stopDisplayWatch = null;
   clearTimeout(idleTimer);
   clearTimeout(escapeTimer);
   clearTimeout(clearMarks);
@@ -4121,6 +4262,7 @@ function cleanup() {
   whisper?.close();
   onDevice?.close();
   setup?.close();
+  metrics.close?.();
 }
 if (relaunch) {
   app.relaunch({
@@ -4150,7 +4292,7 @@ else
             return null;
           }
         },
-        save: (token) => fs.writeFileSync(file, token, { mode: 0o600 }),
+        save: (token) => writeAtomic(file, token),
       };
       // GNOME has its own stop button. Stop listening too, not just sharing.
       driver.portal.ended = (message) => {
@@ -4200,7 +4342,12 @@ else
       };
     session.defaultSession.setDisplayMediaRequestHandler(
       async (req, callback) => {
-        if (waylandOnly || req.frame !== bar.webContents.mainFrame)
+        if (
+          waylandOnly ||
+          !bar ||
+          bar.isDestroyed() ||
+          req.frame !== bar.webContents.mainFrame
+        )
           return callback({});
         const token = epoch;
         const selected = driver.gnome && driver.portal.bounds;
@@ -4358,12 +4505,15 @@ else
     // GNOME and the Wayland-only mode set their shortcut in the desktop.
     const shortcutReady =
       !driver.gnome && !waylandOnly
-        ? hotkey.start(config.shortcut).then((value) => {
-            shortcut = value;
-            refreshSettings();
-            hub?.notify("sync");
-            presence.refresh();
-          })
+        ? hotkey
+            .start(config.shortcut)
+            .then((value) => {
+              shortcut = value;
+              refreshSettings();
+              hub?.notify("sync");
+              presence.refresh();
+            })
+            .catch(() => {})
         : Promise.resolve();
     presence = new Presence({
       state: presenceState,
@@ -4411,9 +4561,18 @@ else
     screen.on("display-metrics-changed", displayChanged);
     screen.on("display-removed", displayChanged);
     if (waylandOnly) screen.on("display-added", displayChanged);
+    stopDisplayWatch = () => {
+      screen.removeListener("display-metrics-changed", displayChanged);
+      screen.removeListener("display-removed", displayChanged);
+      if (waylandOnly) screen.removeListener("display-added", displayChanged);
+    };
     // A login launch waits in the tray; the shortcut and tray menu still work.
-    bar.once("ready-to-show", () => {
+    let readyFallback;
+    const onBarReady = () => {
+      if (barReady) return;
       barReady = true;
+      clearTimeout(readyFallback);
+      if (!bar || bar.isDestroyed()) return;
       if (startedAtLogin && waylandOnly) return;
       if (!waylandOnly) {
         hub = jiwa.start({
@@ -4423,55 +4582,70 @@ else
           studio: (data) => studio.command(data),
           personal: (text) => !!studio.parse(text),
           taskSetting: async (op, value, win) => {
-            if (
-              op === "micDevice" &&
-              typeof value === "string" &&
-              /^[a-zA-Z0-9_+./=-]{0,256}$/.test(value)
-            )
-              write({ ...config, micDevice: value || undefined });
-            if (
-              op === "chatAudio" &&
-              provider() === "chatgpt" &&
-              typeof value === "boolean"
-            )
-              change("localVoice", !value);
-            if (op === "spaceShortcuts" && typeof value === "boolean") {
-              write({ ...config, spaceShortcuts: value });
-              updateSpaceWatch();
-            }
-            if (op === "smartMouse" && typeof value === "boolean")
-              write({ ...config, smartMouse: value });
-            if (op === "rememberChats" && typeof value === "boolean") {
-              memory.set(value);
-              write({ ...config, rememberChats: value });
-            }
-            if (op === "forgetMemory") {
-              lastLaunch = undefined;
-              studio.forget();
-              memory.set(memory.persist);
-              pendingPlan = null;
-              journal.clear();
-              layouts.recent = [];
-            }
-            if (op === "shareDesktop" && typeof value === "boolean") {
-              journal.clear();
-              write({ ...config, shareDesktop: value });
-            }
-            if (op === "routine" && typeof value === "boolean")
-              change("reviewMode", value ? "never" : "all");
-            if (op === "forgetFile") taskFiles.current = null;
-            if (op === "showFile")
-              shell.showItemInFolder(
-                await taskFiles.verified(taskFiles.current),
-              );
-            if (op === "chooseFile") {
-              taskFiles.current = null;
-              const selection = await dialog.showOpenDialog(win, {
-                title: "Choose a file for Jiwa",
-                properties: ["openFile"],
-              });
-              if (!selection.canceled && !busy && !voice)
-                await taskFiles.remember(selection.filePaths[0], guard.signal);
+            try {
+              if (
+                op === "micDevice" &&
+                typeof value === "string" &&
+                /^[a-zA-Z0-9_+./=-]{0,256}$/.test(value)
+              )
+                write({ ...config, micDevice: value || undefined });
+              if (
+                op === "chatAudio" &&
+                provider() === "chatgpt" &&
+                typeof value === "boolean"
+              )
+                change("localVoice", !value);
+              if (op === "spaceShortcuts" && typeof value === "boolean") {
+                write({ ...config, spaceShortcuts: value });
+                updateSpaceWatch();
+              }
+              if (op === "smartMouse" && typeof value === "boolean")
+                write({ ...config, smartMouse: value });
+              if (op === "rememberChats" && typeof value === "boolean") {
+                memory.set(value);
+                write({ ...config, rememberChats: value });
+              }
+              if (op === "forgetMemory") {
+                lastLaunch = undefined;
+                studio.forget();
+                memory.set(memory.persist);
+                pendingPlan = null;
+                journal.clear();
+                layouts.recent = [];
+                layouts.last = null;
+                pointerAreas.clear();
+                originals.clear();
+              }
+              if (op === "shareDesktop" && typeof value === "boolean") {
+                journal.clear();
+                write({ ...config, shareDesktop: value });
+              }
+              if (op === "routine" && typeof value === "boolean")
+                change("reviewMode", value ? "never" : "all");
+              if (op === "forgetFile") taskFiles.current = null;
+              if (op === "showFile")
+                shell.showItemInFolder(
+                  await taskFiles.verified(taskFiles.current),
+                );
+              if (op === "chooseFile") {
+                taskFiles.current = null;
+                const selection = await dialog.showOpenDialog(win, {
+                  title: "Choose a file for Jiwa",
+                  properties: ["openFile"],
+                });
+                if (
+                  !selection.canceled &&
+                  selection.filePaths[0] &&
+                  !busy &&
+                  !voice
+                )
+                  await taskFiles.remember(
+                    selection.filePaths[0],
+                    guard.signal,
+                  );
+              }
+            } catch (err) {
+              console.warn("Task setting failed:", err?.message || err);
             }
           },
           setAnalytics: (enabled) => metrics.toggle(enabled),
@@ -4536,7 +4710,7 @@ else
           }),
           panel: async (page) => {
             if (["key", "server"].includes(page)) {
-              bar.hide();
+              if (bar && !bar.isDestroyed()) bar.hide();
               setup.open(page);
               return;
             }
@@ -4610,12 +4784,17 @@ else
       // With a notch Jiwa waits at the notch for double Space; the dashboard
       // has opened, and the bar waits to be asked for.
       if (!islandReady()) visibility.showOnReady(show, voice);
+    };
+    bar.once("ready-to-show", onBarReady);
+    bar.webContents.once("did-finish-load", () => {
+      if (!barReady) readyFallback = setTimeout(onBarReady, 1000).unref();
     });
     bar.on("closed", () => {
+      clearTimeout(readyFallback);
       cleanup();
       app.quit();
     });
-  });
+  }).catch(() => {});
 app.on("before-quit", () => metrics.end());
 app.on("will-quit", () => {
   tabReader?.stop();

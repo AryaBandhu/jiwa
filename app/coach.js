@@ -24,8 +24,10 @@ sky.on((name, data) => {
 new ResizeObserver(() => sky.send("height", $("coach").offsetHeight)).observe(
   $("coach"),
 );
-sky.invoke("settings").then(async (prefs) => {
-  setPlatform(prefs.platform);
-  setUiLanguage(prefs.locale);
-  guide(await sky.invoke("setup", "card"));
-});
+sky.invoke("settings")
+  .then(async (prefs) => {
+    setPlatform(prefs.platform);
+    setUiLanguage(prefs.locale);
+    guide(await sky.invoke("setup", "card"));
+  })
+  .catch(() => {});

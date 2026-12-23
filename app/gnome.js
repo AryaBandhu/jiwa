@@ -217,15 +217,21 @@ class Portal {
   settle(message, image) {
     const request = this.requests.get(message.id);
     if (!request) return;
+    clearTimeout(request.timer);
     this.requests.delete(message.id);
     if (message.error) request.reject(Error(message.error));
     else request.resolve(image ? { ...message, image } : message);
   }
-  send(op, values) {
+  send(op, values, timeout = 15000) {
     return new Promise((resolve, reject) => {
-      if (!this.child) throw Error(ENDED);
+      if (!this.child) return reject(Error(ENDED));
       const id = ++this.id;
-      this.requests.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        if (!this.requests.delete(id)) return;
+        reject(Error("GNOME desktop request timed out."));
+      }, timeout);
+      timer.unref?.();
+      this.requests.set(id, { resolve, reject, timer });
       this.child.stdin.write(JSON.stringify({ ...values, id, op }) + "\n");
     });
   }
@@ -253,8 +259,10 @@ class Portal {
       kill.unref?.();
       child.once("close", () => clearTimeout(kill));
     } else child?.kill();
-    for (const request of this.requests.values())
+    for (const request of this.requests.values()) {
+      clearTimeout(request.timer);
       request.reject(Error(message));
+    }
     this.requests.clear();
   }
 }

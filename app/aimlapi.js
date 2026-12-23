@@ -2,15 +2,23 @@ const { WhisperGateway } = require("./vercel");
 const { validModel } = require("./providers");
 
 const base = "https://api.aimlapi.com/v1";
+const catalogTtl = 60_000;
+let catalogCache = null;
 
 // The catalogue is public and covers images, video and speech too. Keep chat
 // models that see the screen, call tools and stream.
 async function aimlapiModels(request = fetch) {
+  const useCache = request === fetch;
+  if (useCache && catalogCache && Date.now() < catalogCache.expires)
+    return catalogCache.models;
   const response = await request(base + "/models?include=all", {
     signal: AbortSignal.timeout(8000),
     redirect: "error",
   });
-  if (!response.ok) throw Error("AI/ML API model list unavailable.");
+  if (!response.ok) {
+    response.body?.cancel?.().catch(() => {});
+    throw Error("AI/ML API model list unavailable.");
+  }
   const data = (await response.json())?.data;
   if (!Array.isArray(data)) throw Error("AI/ML API model list unavailable.");
   const ids = new Set(
@@ -29,7 +37,12 @@ async function aimlapiModels(request = fetch) {
       )
       .map(({ id }) => id),
   );
-  return [...ids].sort((a, b) => a.localeCompare(b)).map((id) => ({ id }));
+  const models = [...ids]
+    .sort((a, b) => a.localeCompare(b))
+    .map((id) => ({ id }));
+  if (useCache)
+    catalogCache = { expires: Date.now() + catalogTtl, models };
+  return models;
 }
 
 class AIMLAPI extends WhisperGateway {

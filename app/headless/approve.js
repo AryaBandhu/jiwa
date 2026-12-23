@@ -7,10 +7,18 @@ const tty = require("node:tty");
 const { randomInt } = require("node:crypto");
 const { createInterface } = require("node:readline");
 
-function openTerminal(file = "/dev/tty") {
+function openTerminal(file) {
+  if (file === undefined && process.platform === "win32") {
+    if (!process.stdin.isTTY || !process.stderr.isTTY) return null;
+    return {
+      input: process.stdin,
+      write: (text) => process.stderr.write(text),
+      shared: true,
+    };
+  }
   let fd;
   try {
-    fd = fs.openSync(file, "r+");
+    fd = fs.openSync(file ?? "/dev/tty", "r+");
   } catch {
     return null;
   }
@@ -83,7 +91,7 @@ function terminalApprover({
         throw Error("Action cancelled");
     } finally {
       lines.close();
-      terminal.input.destroy();
+      if (!terminal.shared) terminal.input.destroy();
     }
   };
 }

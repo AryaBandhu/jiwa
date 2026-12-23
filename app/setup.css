@@ -269,6 +269,11 @@ h1 {
     box-shadow: 0 0 0 46px transparent;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .micbig {
+    animation: none;
+  }
+}
 .micbig.no {
   animation: none;
   background: var(--color-off);

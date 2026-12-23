@@ -116,7 +116,7 @@ async function bindTarget(steps, screen, { signal, review = true } = {}) {
       if (method !== "move") started.add(step);
     },
     async ready({ patience = 15000, interval = 150, onWait }) {
-      const deadline = Date.now() + patience;
+      const deadline = performance.now() + patience;
       // Answering needs the terminal focused. If the typing would go to that
       // same window, it would reach the CLI's own input. If the answering
       // window can't be read, it may be that one.
@@ -135,7 +135,7 @@ async function bindTarget(steps, screen, { signal, review = true } = {}) {
         cancelled(signal);
         await display();
         if (await restored()) return cancelled(signal);
-        if (Date.now() >= deadline) throw changed();
+        if (performance.now() >= deadline) throw changed();
         if (!waited) onWait?.();
         await sleep(interval);
       }

@@ -39,15 +39,23 @@ sky.on("mark", (s) => {
     tip.innerHTML =
       '<svg viewBox="0 0 26 30" width="26" height="30"><path d="M3 2L23 16 14 17 10 27Z" fill="#1364da" stroke="white" stroke-linejoin="round" stroke-width="2"/></svg>';
     place(tip, -3, -2, 26, 30);
-    tip.animate(
+    const anim = tip.animate(
       s.path.map((p) => ({
         transform: "translate(" + p.x + "px," + p.y + "px)",
       })),
       { duration: s.duration, fill: "forwards" },
     );
+    const timer = setTimeout(() => tip.remove(), (s.duration || 0) + 100);
+    const cleanup = () => {
+      clearTimeout(timer);
+      tip.remove();
+    };
+    anim.onfinish = cleanup;
+    anim.oncancel = cleanup;
     return;
   }
   if (s.action === "pulse") {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const ring = add("pulse");
     place(ring, s.x - 22, s.y - 22, 44, 44);
     ring.animate(

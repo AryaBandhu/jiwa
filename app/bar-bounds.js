@@ -27,12 +27,22 @@ class BarBounds {
   place(area, current, size = compact) {
     const within = (value, low, high) =>
       Math.min(high, Math.max(low, Math.ceil(value)));
-    const width = within(size.width, 180, Math.min(area.width, 480));
-    const height = within(size.height, compact.height, area.height - 24);
+    const maxWidth = Math.max(1, Math.min(area.width, 480));
+    const width = within(size.width, Math.min(180, maxWidth), maxWidth);
+    const maxHeight = Math.max(1, area.height - 24);
+    const height = within(
+      size.height,
+      Math.min(compact.height, maxHeight),
+      maxHeight,
+    );
     if (!current) {
       this.center = area.x + area.width / 2;
       this.top = area.y + 7;
-    } else if (current.x !== this.last?.x || current.y !== this.last?.y) {
+    } else if (
+      !this.last ||
+      Math.abs(current.x - this.last.x) > 1 ||
+      Math.abs(current.y - this.last.y) > 1
+    ) {
       this.center = current.x + (this.last?.width ?? current.width) / 2;
       this.top = current.y;
     }

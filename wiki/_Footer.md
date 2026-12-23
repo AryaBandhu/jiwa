@@ -1,0 +1,1 @@
+<sub>**Jiwa v0.9.4** · Maintained by [Karan Agarwal](https://github.com/KaranAgarwal10) ([LinkedIn](https://www.linkedin.com/in/karan-agarwal-ai/)) · Originally created by Aryabandhu & Yashu Developer · [MIT License](https://github.com/KaranAgarwal10/jiwa/blob/main/LICENSE)</sub>

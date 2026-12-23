@@ -133,7 +133,11 @@ class MiniCPM {
   }
   async send(samples) {
     const frame = await this.frame(true);
-    if (!this.connected) return;
+    if (
+      !this.connected ||
+      (this.ws?.readyState !== undefined && this.ws.readyState !== 1)
+    )
+      return;
     if (!frame?.startsWith("data:image/jpeg;base64,"))
       throw Error("MiniCPM needs a screen image.");
     const audio = Buffer.allocUnsafe(this.rate * 4);

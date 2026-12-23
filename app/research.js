@@ -1,6 +1,8 @@
 const { createHash, randomUUID } = require("node:crypto");
+const { constants } = require("node:fs");
 const { open, writeFile } = require("node:fs/promises");
 const path = require("node:path");
+const { version } = require("../package.json");
 const plain = (s, n = 700) =>
   typeof s === "string"
     ? s
@@ -42,7 +44,7 @@ async function read(source, query, signal, request) {
     redirect: "error",
     credentials: "omit",
     headers: {
-      "User-Agent": "JiwaDesktop/0.9 (https://github.com/AryaBandhu/jiwa)",
+      "User-Agent": `JiwaDesktop/${version} (https://github.com/AryaBandhu/jiwa)`,
     },
   });
   if (!res.ok) throw Error("Source unavailable");
@@ -151,10 +153,7 @@ async function save(directory, content, kind) {
   return { name, digest: hash(bytes), size: bytes.length };
 }
 const encode = (bytes) =>
-  Buffer.from(bytes)
-    .toString("base64")
-    .match(/.{1,76}/g)
-    .join("\r\n");
+  (Buffer.from(bytes).toString("base64").match(/.{1,76}/g) || []).join("\r\n");
 async function draft(directory, job, to) {
   if (
     typeof to !== "string" ||
@@ -167,14 +166,17 @@ async function draft(directory, job, to) {
     throw Error("Save a report or slides first.");
   let bytes;
   try {
-    const handle = await open(path.join(directory, file.name), "r");
+    const handle = await open(
+      path.join(directory, file.name),
+      constants.O_RDONLY | (constants.O_NOFOLLOW || 0),
+    );
     try {
       const info = await handle.stat();
       if (!info.isFile() || info.size !== file.size || info.size > 256000)
         throw Error();
       bytes = Buffer.alloc(file.size);
-      await handle.read(bytes, 0, bytes.length, 0);
-      if (hash(bytes) !== file.digest) throw Error();
+      const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+      if (bytesRead !== file.size || hash(bytes) !== file.digest) throw Error();
     } finally {
       await handle.close();
     }

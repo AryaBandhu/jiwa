@@ -38,7 +38,11 @@ video.muted = true;
 // The window is transparent, so it must never be larger than what is drawn.
 // Grow it before the bar grows and shrink it after, or the edges are cut off.
 let size = { width: 240, height: 42 },
-  shrink;
+  shrink,
+  replyFrame,
+  pendingReply,
+  recordStopTimer,
+  updateTitle = null;
 const measure = document.createElement("canvas").getContext("2d");
 function wantedWidth() {
   if (!$("sheet").hidden || !$("settings").hidden) return 352;
@@ -134,7 +138,11 @@ function refresh() {
       : voiceOff && !typed;
   $("go").classList.toggle("mic", !typed);
   $("go").classList.toggle("stop", typed);
-  $("go").replaceChildren(draw(typed ? "send" : "mic"));
+  const icon = typed ? "send" : "mic";
+  if ($("go").dataset.icon !== icon) {
+    $("go").dataset.icon = icon;
+    $("go").replaceChildren(draw(icon));
+  }
   $("go").title = tr(typed ? "Send" : "Start listening");
   $("go").setAttribute("aria-label", $("go").title);
   if (mode === "listening" && !quiet) wave.start();
@@ -154,6 +162,11 @@ function show(next, text = "") {
   refresh();
 }
 function closeSheet() {
+  if (replyFrame) {
+    cancelAnimationFrame(replyFrame);
+    replyFrame = null;
+  }
+  pendingReply = undefined;
   $("sheet").hidden = true;
   $("sheet").dataset.kind = "";
   $("sheet").replaceChildren();
@@ -208,7 +221,7 @@ function reply(text) {
 }
 // Keep the scroll container and unchanged paragraphs while the answer grows.
 // Replacing the sheet on each update drops keyboard focus and text selection.
-function showReply(text) {
+function flushReply(text) {
   const next = reply(text);
   const current = document.querySelector("#sheet .reply");
   if (!current) return openSheet("reply", next);
@@ -226,6 +239,27 @@ function showReply(text) {
     current.focus({ preventScroll: true });
   current.scrollTop = top;
   refresh();
+}
+function showReply(text, immediate = false) {
+  pendingReply = text;
+  if (immediate || typeof requestAnimationFrame !== "function") {
+    if (replyFrame) {
+      cancelAnimationFrame(replyFrame);
+      replyFrame = null;
+    }
+    const latest = pendingReply;
+    pendingReply = undefined;
+    flushReply(latest);
+    return;
+  }
+  if (replyFrame) return;
+  replyFrame = requestAnimationFrame(() => {
+    replyFrame = null;
+    if (pendingReply === undefined) return;
+    const latest = pendingReply;
+    pendingReply = undefined;
+    flushReply(latest);
+  });
 }
 // A problem or a decision. The main process sends the words and names the
 // action behind each button. Nothing here can approve anything.
@@ -286,7 +320,7 @@ function finish({ kind, text, notice: problem }) {
   }
   if (kind === "reply") {
     show(voice ? "listening" : "idle");
-    showReply(text);
+    showReply(text, true);
     return announce(text);
   }
   show("done", text);
@@ -321,6 +355,8 @@ function release() {
 }
 function releaseDisplay() {
   displayVersion++;
+  clearTimeout(recordStopTimer);
+  recordStopTimer = null;
   if (recorder?.state === "recording") recorder.stop();
   display?.getTracks().forEach((t) => t.stop());
   display = null;
@@ -334,7 +370,9 @@ const replySources = new Set();
 let nextReply = 0;
 function stopReplyAudio() {
   for (const source of replySources) {
-    source.stop();
+    try {
+      source.stop();
+    } catch {}
     source.disconnect();
   }
   replySources.clear();
@@ -370,9 +408,16 @@ function playReply(bytes) {
 function reset() {
   stopReplyAudio();
   if ($("sheet").dataset.kind === "quiet-input") closeSheet();
+  if (replyFrame) {
+    cancelAnimationFrame(replyFrame);
+    replyFrame = null;
+  }
+  pendingReply = undefined;
   release();
   clearTimeout(audioTimer);
-  context?.close();
+  clearTimeout(hintTimer);
+  clearTimeout(doneTimer);
+  context?.close().catch(() => {});
   context = null;
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
@@ -527,7 +572,7 @@ document.onkeydown = (e) => {
 function capture() {
   if (opening) return opening;
   const v = displayVersion;
-  opening = (async () => {
+  const task = (async () => {
     const s = await navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: 24 },
       audio: false,
@@ -543,7 +588,11 @@ function capture() {
     video.srcObject = s;
     await video.play();
   })();
-  return opening;
+  opening = task;
+  task.catch(() => {
+    if (opening === task) opening = null;
+  });
+  return task;
 }
 const frameCanvas = document.createElement("canvas");
 async function media(kind, arg, fresh = false) {
@@ -565,10 +614,19 @@ async function media(kind, arg, fresh = false) {
       recorder = new MediaRecorder(display, { mimeType: "video/webm" });
       const current = recorder;
       current.ondataavailable = (e) => parts.push(e.data);
-      current.onerror = () => reject(Error("Recording failed"));
-      current.onstop = () => resolve(new Blob(parts));
+      current.onerror = () => {
+        clearTimeout(recordStopTimer);
+        recordStopTimer = null;
+        reject(Error("Recording failed"));
+      };
+      current.onstop = () => {
+        clearTimeout(recordStopTimer);
+        recordStopTimer = null;
+        resolve(new Blob(parts));
+      };
       current.start();
-      setTimeout(() => {
+      clearTimeout(recordStopTimer);
+      recordStopTimer = setTimeout(() => {
         if (current.state === "recording") current.stop();
       }, arg * 1000);
     });
@@ -702,10 +760,16 @@ sky.on("ui", async (name, data) => {
       break;
     case "update":
       // Progress stays where it is. Closing it doesn't stop the download.
-      if ($("sheet").dataset.kind === "update")
-        $("sheet").querySelector(".prog i").style.width = data.percent + "%";
-      else if (!data.percent) {
-        notice({ ...data, progress: 0 });
+      if ($("sheet").dataset.kind === "update") {
+        const bar = $("sheet").querySelector(".prog i");
+        if (bar) bar.style.width = data.percent + "%";
+      } else if (
+        (!data.percent || data.title !== updateTitle) &&
+        $("sheet").hidden &&
+        $("settings").hidden
+      ) {
+        updateTitle = data.title;
+        notice({ ...data, progress: data.percent || 0 });
         $("sheet").dataset.kind = "update";
       }
       break;

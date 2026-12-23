@@ -1,5 +1,5 @@
 # Builds Jiwa for Windows and macOS and attaches the files to a GitHub release.
-# Push a tag such as v0.6.0, or select an existing tag from the Actions tab.
+# Push a version tag (vX.Y.Z), or select an existing tag from the Actions tab.
 name: Release
 
 on:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, for example v0.6.0"
+        description: "Release tag (vX.Y.Z matching package.json)"
         required: true
 
 permissions:
@@ -20,6 +20,7 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,6 +41,7 @@ jobs:
   windows:
     needs: release
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,7 +50,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: node scripts/check-lockfile.js
+      - run: npm ci --ignore-scripts
       - name: Build the installer and portable zip
         run: npx electron-builder --win --x64 --publish never
       - run: node scripts/verify-update.js win32 x64
@@ -67,6 +70,7 @@ jobs:
   mac:
     needs: release
     runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,9 +79,12 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: node scripts/check-lockfile.js
+      - run: npm ci --ignore-scripts
       - name: Include the Apple silicon native module on the Intel builder
-        run: npm install --no-save --force --ignore-scripts @koromix/koffi-darwin-arm64@3.5.0
+        run: |
+          KOFFI_VER="$(node -e 'const v = require("./package-lock.json").packages["node_modules/@koromix/koffi-darwin-arm64"]?.version; if (!/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(v || "")) throw Error("Missing @koromix/koffi-darwin-arm64 version in package-lock.json"); console.log(v);')"
+          npm install --no-save --force --ignore-scripts "@koromix/koffi-darwin-arm64@${KOFFI_VER}"
       - name: Build the disk image and zip for Apple silicon
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"

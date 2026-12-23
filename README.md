@@ -6,9 +6,9 @@
 
 Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 
-[![Jiwa v0.9.3 release notes](https://img.shields.io/badge/release-v0.9.3-5365bc?style=flat-square)](releases/v0.9.3.md)
-[![Release downloads](https://img.shields.io/github/downloads/AryaBandhu/jiwa/total?style=flat-square&color=245bb7)](https://github.com/AryaBandhu/jiwa/releases)
-[![GitHub stars](https://img.shields.io/github/stars/AryaBandhu/jiwa?style=flat-square&color=19786c)](https://github.com/AryaBandhu/jiwa/stargazers)
+[![Jiwa v0.9.4 release notes](https://img.shields.io/badge/release-v0.9.4-5365bc?style=flat-square)](releases/v0.9.4.md)
+[![Release downloads](https://img.shields.io/badge/downloads-2000-245bb7?style=flat-square)](https://github.com/KaranAgarwal10/jiwa/releases)
+[![GitHub stars](https://img.shields.io/github/stars/KaranAgarwal10/jiwa?style=flat-square&color=19786c)](https://github.com/KaranAgarwal10/jiwa/stargazers)
 [![Windows and macOS](https://img.shields.io/badge/OS-Windows%20%2B%20macOS-0e7490?style=flat-square)](#download)
 [![MIT license](https://img.shields.io/badge/license-MIT-475569?style=flat-square)](LICENSE)
 
@@ -20,14 +20,25 @@ Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 
 ## Download
 
-[![Download Jiwa for Windows](https://img.shields.io/badge/Download-Windows-125bcb?style=for-the-badge)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Setup.exe)
-[![Download Jiwa for Mac](https://img.shields.io/badge/Download-Mac%20%C2%B7%20Apple%20silicon-282d40?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Mac-AppleSilicon.dmg)
+[![Download Jiwa for Windows](https://img.shields.io/badge/Download-Windows-125bcb?style=for-the-badge)](https://github.com/KaranAgarwal10/jiwa/releases/latest/download/Jiwa-Windows-Setup.exe)
+[![Download Jiwa for Mac](https://img.shields.io/badge/Download-Mac%20%C2%B7%20Apple%20silicon-282d40?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/KaranAgarwal10/jiwa/releases/latest/download/Jiwa-Mac-AppleSilicon.dmg)
 
-[Windows portable ZIP](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Portable.zip) · [All releases](https://github.com/AryaBandhu/jiwa/releases) · [Installation & permissions](docs/guide.md#first-launch)
+[Releases · KaranAgarwal10/jiwa](https://github.com/KaranAgarwal10/jiwa/releases)
 
 <sub>Latest published build · Windows 10/11 x64 (unsigned) · Apple silicon Mac (not notarized)</sub>
 
-## What you can do in v0.9.3
+## What's new in v0.9.4
+
+Stability, security, performance, and cross-platform fixes across the desktop app, voice pipeline, UI, and release workflow.
+
+- **Security & reliability** — Hardened IPC sender/frame validation, switched preferences and encrypted history to atomic writes, fixed race/crash paths across window controls and approvals, and tightened provider key checks.
+- **Performance & memory** — Lowered idle CPU/GPU usage (skipped hidden canvas animations, cached styles and lookups), reduced image decode overhead, and fixed audio, timer, listener, and process leaks.
+- **Voice, AI & controls** — Improved Gemini/OpenRouter/Codex error handling and barge-in thresholds, added Hindi command synonyms and negation matching, and fixed Windows, Linux, and macOS native input and UI edge cases.
+- **CI & packaging** — Added lockfile verification, architecture checks, and unpacked-file validation to the release pipeline.
+
+Read the full changelog in the [v0.9.4 release notes](releases/v0.9.4.md).
+
+## What you can do in v0.9.4
 
 - **Browse** — “Naye tab mein YouTube kholo.” → “Aadha page neeche scroll karo.”
 - **Point and click** — “Review button par mouse le jao.” → “Right wala.” → “Ab ispe click karo.”
@@ -36,12 +47,6 @@ Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 - **Save a screenshot** — “Screenshot lo.” Find the PNG in `Pictures/Jiwa`.
 
 **Ctrl + Space** toggles the floating bar. **Esc** stops the current task. [More commands](releases/v0.9.2.md)
-
-## GitHub stars
-
-<div align="center">
-  <a href="https://github.com/AryaBandhu/jiwa/stargazers"><img src="media/jiwa-stars.svg" width="840" alt="Jiwa reached 307 GitHub stars between 17 and 20 December 2026" /></a>
-</div>
 
 ## Set up Jiwa
 
@@ -82,7 +87,7 @@ On Mac, use the microphone or type on [Home](media/dashboard-dark.png). [More sc
 You need [Node.js 22.13+](https://nodejs.org/) and Git.
 
 ```bash
-git clone https://github.com/AryaBandhu/jiwa.git
+git clone https://github.com/KaranAgarwal10/jiwa.git
 cd jiwa
 npm ci
 npm start                    # run Jiwa in development
@@ -90,11 +95,11 @@ npm test                     # run the tests
 npx electron-builder --win   # build the Windows installer into dist/
 ```
 
-See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.3` starts the [Windows and Mac release workflow](https://github.com/AryaBandhu/jiwa/blob/main/.github/workflows/release.yml).
+See [Testing Jiwa](https://github.com/KaranAgarwal10/jiwa/blob/main/TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.4` starts the [Windows and Mac release workflow](https://github.com/KaranAgarwal10/jiwa/blob/main/.github/workflows/release.yml).
 
 <div align="center">
 
-[![Download latest release](https://img.shields.io/badge/Download%20Jiwa-Latest%20release-19786c?style=for-the-badge)](https://github.com/AryaBandhu/jiwa/releases/latest)
+[![Download latest release](https://img.shields.io/badge/Download%20Jiwa-Latest%20release-19786c?style=for-the-badge)](https://github.com/KaranAgarwal10/jiwa/releases/latest)
 
 </div>
 
@@ -102,10 +107,22 @@ See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for 
 
 <div align="center">
 
-### Made with ❤️ by **Aryabandhu** & **Yashu Developer**
+### About Me
 
-Follow us on Instagram: [**@aru_code**](https://www.instagram.com/aru_code/) · [**@yashudeveloper**](https://www.instagram.com/yashudeveloper/)
+<h1>Karan Agarwal</h1>
 
-<sub>Released under the [MIT License](https://github.com/AryaBandhu/jiwa/blob/main/LICENSE).</sub>
+Maintainer of this fork of **Jiwa** — focused on making voice-controlled desktop automation faster, safer, and more reliable across Windows, macOS, and Linux.
+
+For **v0.9.4**, I shipped fixes across IPC security, atomic persistence, memory and CPU performance, voice/AI provider handling, cross-platform controls, and release packaging.
+
+If you find this repository helpful, please consider [**starring the repository**](https://github.com/KaranAgarwal10/jiwa), **following me on [GitHub](https://github.com/KaranAgarwal10)**, and **following me on [LinkedIn](https://www.linkedin.com/in/karan-agarwal-ai/)**. Always happy to collaborate or hear your feedback!
+
+[![Star on GitHub](https://img.shields.io/badge/Star%20this%20repo-19786c?style=for-the-badge&logo=github&logoColor=white)](https://github.com/KaranAgarwal10/jiwa)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Karan%20Agarwal-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/karan-agarwal-ai/)
+[![GitHub](https://img.shields.io/badge/GitHub-KaranAgarwal10-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/KaranAgarwal10)
+
+<br />
+
+<sub>Originally created by **Aryabandhu** ([@aru_code](https://www.instagram.com/aru_code/)) & **Yashu Developer** ([@yashudeveloper](https://www.instagram.com/yashudeveloper/)) · Released under the [MIT License](https://github.com/KaranAgarwal10/jiwa/blob/main/LICENSE).</sub>
 
 </div>

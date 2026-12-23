@@ -195,7 +195,9 @@ function createRunner({
         // One code point per helper on Linux, so focus, takeover and cancel
         // are checked before each one, and a cancel stops the running helper.
         const linux = platform === "linux";
-        for (const chunk of linux ? [...s.text] : s.text.match(/.{1,60}/gsu)) {
+        for (const chunk of linux
+          ? [...s.text]
+          : s.text.match(/.{1,60}/gsu) || []) {
           await check();
           await send("type", chunk, signal);
           await pause(12);

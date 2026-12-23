@@ -182,6 +182,8 @@ class Desktop:
         self.activity = Activity()
         self.keyboard = Keyboard()
         self.session = self.pipeline = self.sample = None
+        self.pending_frame = self.pending_cursor = None
+        self.sample_queued = False
         self.cursor = self.target = None
         self.observed = self.requested = 0
         self.count = 0
@@ -382,8 +384,27 @@ class Desktop:
 
     def received(self, sink):
         sample = sink.emit("pull-sample")
-        GLib.idle_add(self.update, sample, time.monotonic())
+        if sample is None:
+            return Gst.FlowReturn.OK
+        received_at = time.monotonic()
+        if sample.get_buffer().get_size():
+            self.pending_frame = (sample, received_at)
+        else:
+            self.pending_cursor = (sample, received_at)
+        if not self.sample_queued:
+            self.sample_queued = True
+            GLib.idle_add(self.flush_sample)
         return Gst.FlowReturn.OK
+
+    def flush_sample(self):
+        frame = self.pending_frame
+        cursor = self.pending_cursor
+        self.pending_frame = self.pending_cursor = None
+        self.sample_queued = False
+        for item in (frame, cursor):
+            if item is not None:
+                self.update(*item)
+        return False
 
     def update(self, sample, received):
         data = sample.get_buffer()
@@ -649,7 +670,12 @@ def main():
         while b"\n" in pending:
             line, _, rest = bytes(pending).partition(b"\n")
             pending[:] = rest
-            handle(json.loads(line))
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(message, dict) and "id" in message and "op" in message:
+                handle(message)
         return True
 
     GLib.io_add_watch(

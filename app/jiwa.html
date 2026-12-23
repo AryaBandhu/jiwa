@@ -7,6 +7,7 @@
       content="default-src 'self'; object-src 'none'"
     />
     <title>Jiwa</title>
+    <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="jiwa.css" />
   </head>
   <body>
@@ -109,9 +110,10 @@
               id="mic"
               data-op="voice"
               title="Use microphone"
+              aria-label="Use microphone"
             >
               <i data-icon="mic"></i></button
-            ><button id="send" class="primary" title="Send">
+            ><button id="send" class="primary" title="Send" aria-label="Send">
               <i data-icon="arrow"></i>
             </button>
           </form>
@@ -433,8 +435,8 @@
         <div id="feed" role="log"></div>
       </section>
     </main>
-    <dialog>
-      <h2>Enable Hey Jiwa?</h2>
+    <dialog aria-labelledby="consentTitle">
+      <h2 id="consentTitle">Enable Hey Jiwa?</h2>
       <p id="consent"></p>
       <p>Stop switches listening off. Closing Jiwa ends the session.</p>
       <button id="cancel">Cancel</button>

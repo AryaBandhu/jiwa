@@ -377,6 +377,16 @@ body {
   #detail {
     transition: opacity 0.15s;
   }
+  .closed #left,
+  .closed #right,
+  .closed #detail {
+    filter: none;
+    transform: none;
+  }
+  #island:not(.tall) #detail,
+  #mark {
+    transition: none;
+  }
   #label.swap,
   #dots b {
     animation: none;

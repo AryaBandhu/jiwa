@@ -5,13 +5,31 @@ const { checkProject } = require("./check-lockfile");
 
 checkProject();
 
-const result = spawnSync(
-  process.execPath,
-  [process.env.npm_execpath, "ls", "--all", "--json"],
-  { encoding: "utf8" },
-);
+const args = ["ls", "--all", "--json"];
+const result = process.env.npm_execpath
+  ? spawnSync(process.execPath, [process.env.npm_execpath, ...args], {
+      encoding: "utf8",
+    })
+  : spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", args, {
+      encoding: "utf8",
+      shell: process.platform === "win32",
+    });
 if (result.error) throw result.error;
-const tree = JSON.parse(result.stdout);
+const stdout = (result.stdout || "").trim();
+if (!stdout)
+  throw Error(
+    result.stderr?.trim() ||
+      `npm could not inspect the dependency tree (exit ${result.status}).`,
+  );
+let tree;
+try {
+  tree = JSON.parse(stdout);
+} catch {
+  throw Error(
+    result.stderr?.trim() ||
+      `npm returned invalid JSON while inspecting dependencies (exit ${result.status}).`,
+  );
+}
 const problems = tree.problems || [];
 const unexpected = problems.filter(
   (p) =>

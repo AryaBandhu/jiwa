@@ -39,7 +39,12 @@ function command() {
   for (const dir of folders.filter(Boolean)) {
     const file = join(dir, win ? "codex.exe" : "codex");
     if (existsSync(file)) {
-      const real = realpathSync(file);
+      let real;
+      try {
+        real = realpathSync(file);
+      } catch {
+        continue;
+      }
       if (!real.endsWith(".js")) return [file, []];
       const node = join(dirname(file), "node");
       return [existsSync(node) ? node : "node", [real]];
@@ -90,7 +95,8 @@ class Server {
     this.child.stdin.on("error", () =>
       this.close("Lost the connection to Codex."),
     );
-    createInterface({ input: this.child.stdout }).on("line", (line) => {
+    this.reader = createInterface({ input: this.child.stdout });
+    this.reader.on("line", (line) => {
       if (this.closed) return;
       let msg;
       try {
@@ -153,6 +159,7 @@ class Server {
   close(message) {
     if (this.closed) return;
     this.closed = true;
+    this.reader?.close();
     for (const reject of this.pending.values())
       reject({ error: { message: message || "Cancelled" } });
     this.child.stdin.end();
@@ -279,8 +286,14 @@ class Subscription {
     this.selected?.(model.id);
   }
   async voiceReady() {
+    if (this.localVoice) {
+      const [, whisper] = await Promise.all([
+        this.ready,
+        ready("whisper", this.request),
+      ]);
+      return whisper;
+    }
     await this.ready;
-    if (this.localVoice) return ready("whisper", this.request);
     if (!this.hasAudio)
       throw Error(
         "This ChatGPT model needs local Whisper for voice. Enable it in Connection or use system dictation.",
@@ -321,13 +334,13 @@ class Subscription {
         if (!this.closed && g === this.generation) this.done(result);
         return;
       }
-      const step = this.shortcuts.match(text, this.language);
       const numbered = this.numbers?.(text);
       if (numbered) {
         const result = await numbered;
         if (!this.closed && g === this.generation) this.done(result);
         return;
       }
+      const step = this.shortcuts.match(text, this.language);
       if (navigation(step)) {
         const result = await this.act(validate([step]), true);
         if (this.closed || g !== this.generation) return;

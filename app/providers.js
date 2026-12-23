@@ -137,7 +137,12 @@ function readKey(id, config, storage, env = process.env) {
   if (variable) return env[variable];
   const value = config[slots[id]];
   if (!value) return "";
-  const secret = storage.decryptString(Buffer.from(value, "base64"));
+  let secret;
+  try {
+    secret = storage.decryptString(Buffer.from(value, "base64"));
+  } catch {
+    return "";
+  }
   if (id !== "custom") return secret;
   // Also check at use time in case the preferences file was edited directly.
   const prefix = config.customBaseUrl + "\n";
@@ -222,10 +227,8 @@ function saveConfig(config, prefs, storage, env = process.env) {
       )
         throw Error("Choose OpenRouter for this key.");
       if (
-        (["deepseek", "trustedrouter"].includes(id) &&
-          key.startsWith("sk-proj-")) ||
-        // Every OpenAI key that ai.js recognizes, so none reaches AI/ML API.
-        (id === "aimlapi" && /^sk-(?:proj|svcacct|admin)-/.test(key))
+        ["deepseek", "trustedrouter", "aimlapi"].includes(id) &&
+        /^sk-(?:proj|svcacct|admin)-/.test(key)
       )
         throw Error("Choose OpenAI for this key.");
       if (slot === "routerSecret" && !key.startsWith("sk-or-"))

@@ -7,8 +7,13 @@ async function catalog(request = fetch) {
     signal: AbortSignal.timeout(8000),
     redirect: "error",
   });
-  if (!response.ok) throw Error("OpenRouter model list unavailable.");
-  return routerModels((await response.json()).data);
+  if (!response.ok) {
+    response.body?.cancel?.().catch(() => {});
+    throw Error("OpenRouter model list unavailable.");
+  }
+  const data = (await response.json())?.data;
+  if (!Array.isArray(data)) throw Error("OpenRouter model list unavailable.");
+  return routerModels(data);
 }
 
 // Short answers matter more than long thinking for one click at a time.

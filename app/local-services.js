@@ -42,6 +42,7 @@ async function get(service, path, request = fetch, signal, data) {
     ]),
   });
   if (!res.ok) {
+    res.body?.cancel?.().catch(() => {});
     if (service === "whisper") throw new WhisperUnavailable();
     throw Error(service + " returned " + res.status);
   }
@@ -207,7 +208,12 @@ async function discover(provider, request = fetch, checkSpeech = true) {
   }
   return {
     ...result,
-    speech: provider === "minicpm" ? !result.error : await speech,
+    speech:
+      provider === "minicpm"
+        ? !result.error
+        : result.error
+          ? false
+          : await speech,
   };
 }
 // Short utterances in these scripts are prone to homophones and romanization.
@@ -277,8 +283,10 @@ async function transcribe(wav, request, signal, language, tr) {
       );
     throw timeout(error);
   });
-  if (!res.ok)
+  if (!res.ok) {
+    res.body?.cancel?.().catch(() => {});
     throw Error("Local speech recognition failed. Check whisper-server.");
+  }
   const data = await res.json().catch((error) => {
     if (requestSignal.aborted || error?.name === "TimeoutError")
       throw timeout(requestSignal.reason ?? error);

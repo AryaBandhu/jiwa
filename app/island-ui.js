@@ -30,6 +30,7 @@ window.jiwaIsland.onView((view) => {
   if (!view) {
     shown = false;
     island.className = "closed";
+    delete island.dataset.mark;
     wave.stop();
     window.jiwaIsland.mouse(false);
     return;

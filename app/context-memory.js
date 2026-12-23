@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const { randomUUID } = require("node:crypto");
 const { cleanName } = require("./controls/map");
 const { planRequest } = require("./task-plan");
 const { desktopRequest } = require("./desktop-voice");
@@ -65,7 +66,30 @@ class ContextMemory {
     }
     if (!this.available()) throw Error("Device encryption unavailable.");
     const data = this.storage.encryptString(JSON.stringify(this.entries));
-    fs.writeFileSync(this.file, data, { mode: 0o600 });
+    const tmp = `${this.file}.${process.pid}.${randomUUID()}.tmp`;
+    let fd;
+    let created = false;
+    let renamed = false;
+    try {
+      fd = fs.openSync(tmp, "wx", 0o600);
+      created = true;
+      fs.writeFileSync(fd, data);
+      fs.closeSync(fd);
+      fd = undefined;
+      fs.renameSync(tmp, this.file);
+      renamed = true;
+    } finally {
+      if (fd !== undefined) {
+        try {
+          fs.closeSync(fd);
+        } catch {}
+      }
+      if (created && !renamed) {
+        try {
+          fs.rmSync(tmp, { force: true });
+        } catch {}
+      }
+    }
   }
   set(value) {
     if (value && !this.available())

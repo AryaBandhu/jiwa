@@ -10,8 +10,7 @@ const { question } = require("./question");
 
 // Compare the same patch of the proposed and current view. This catches a
 // moving target even when the app offers no usable accessibility metadata.
-function region(frame, step, marker) {
-  const image = nativeImage.createFromDataURL(frame);
+function regionOf(image, step, marker) {
   const { width, height } = image.getSize();
   if (!width || !height) throw Error("Cannot check the current screen.");
   if (!step.action.includes("click")) return image;
@@ -31,14 +30,18 @@ function region(frame, step, marker) {
   }
   return image.crop({ x, y, width: w, height: h });
 }
+function region(frame, step, marker) {
+  return regionOf(nativeImage.createFromDataURL(frame), step, marker);
+}
 // The captured screen includes our own mouse pointer. `ignore` lists the
 // pointer's area in each picture, as {left, top, right, bottom} from 0 to
 // 1000, so moving onto a target never looks like the target changing.
 function patchMatches(old, current, step, ignore = []) {
   if (!old || !current) return false;
-  if (old === current) return !nativeImage.createFromDataURL(old).isEmpty();
+  const oldImg = nativeImage.createFromDataURL(old);
+  if (old === current) return !oldImg.isEmpty();
   const origin = {};
-  const a = region(old, step, origin),
+  const a = regionOf(oldImg, step, origin),
     b = region(current, step);
   const size = a.getSize(),
     other = b.getSize();
@@ -46,10 +49,15 @@ function patchMatches(old, current, step, ignore = []) {
   const first = a.toBitmap(),
     second = b.toBitmap();
   if (!first.length || first.length !== second.length) return false;
-  const full = nativeImage.createFromDataURL(old).getSize();
+  const full = oldImg.getSize();
   // region() reports the marker relative to the patch. Recover the patch origin.
-  const left = Math.round((step.x * full.width) / 1000) - (origin.x ?? 0),
-    top = Math.round((step.y * full.height) / 1000) - (origin.y ?? 0);
+  const hasCoords = Number.isFinite(step.x) && Number.isFinite(step.y);
+  const left = hasCoords
+      ? Math.round((step.x * full.width) / 1000) - (origin.x ?? 0)
+      : 0,
+    top = hasCoords
+      ? Math.round((step.y * full.height) / 1000) - (origin.y ?? 0)
+      : 0;
   const boxes = (Array.isArray(ignore) ? ignore : [])
     .filter(
       (r) => r && [r.left, r.top, r.right, r.bottom].every(Number.isFinite),
@@ -92,11 +100,12 @@ const settle = 400;
 
 function pictureOf(step, frame, item) {
   if (step.action.includes("click")) {
+    const image = nativeImage.createFromDataURL(frame);
     const marker = {};
-    const picture = region(frame, step, marker).toDataURL();
+    const picture = regionOf(image, step, marker).toDataURL();
     // Ring the whole control when its size is known.
     if (item) {
-      const size = nativeImage.createFromDataURL(frame).getSize();
+      const size = image.getSize();
       marker.w = (item.w * size.width) / 1000 || 0;
       marker.h = (item.h * size.height) / 1000 || 0;
     }
@@ -214,7 +223,13 @@ function approve(
       registered =
         globalKeys &&
         globalShortcut.register(shortcut, () => {
-          if (pending !== panel || signal.aborted || !read) return;
+          if (
+            pending !== panel ||
+            signal.aborted ||
+            !read ||
+            performance.now() - ready < settle
+          )
+            return;
           onShortcut?.();
           finish(true, "allow");
         });

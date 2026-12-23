@@ -1,0 +1,49 @@
+# Syncs markdown files from wiki/ to this repository's GitHub Wiki tab.
+# Prerequisite: initialize the Wiki once on GitHub (Wiki tab -> Create the first page).
+name: Sync Wiki
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["wiki/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Push wiki/ contents to GitHub Wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          WIKI_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git"
+          WIKI_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WIKI_DIR"' EXIT
+
+          if ! git clone --depth 1 "$WIKI_URL" "$WIKI_DIR"; then
+            echo "::error::Could not clone ${GITHUB_REPOSITORY}.wiki.git. Open the Wiki tab on GitHub and click 'Create the first page' once to initialize it, then re-run this workflow."
+            exit 1
+          fi
+
+          # Remove existing top-level markdown pages and replace with wiki/
+          find "$WIKI_DIR" -maxdepth 1 -type f -name '*.md' -delete
+          cp wiki/*.md "$WIKI_DIR/"
+
+          cd "$WIKI_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "Wiki is already up to date."
+          else
+            git commit -m "Sync wiki from ${GITHUB_SHA::7}"
+            git push origin HEAD
+          fi

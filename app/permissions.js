@@ -1,8 +1,15 @@
 const { execFile } = require("node:child_process");
 const { accessSync, constants, readFileSync } = require("node:fs");
 const path = require("node:path");
+const availabilityCache = new Map();
+const AVAILABILITY_TTL = 5000;
 function available(file) {
-  return (process.env.PATH || "").split(path.delimiter).some((dir) => {
+  const pathEnv = process.env.PATH || "";
+  const key = `${pathEnv}\0${file}`;
+  const now = Date.now();
+  const cached = availabilityCache.get(key);
+  if (cached && now - cached.at < AVAILABILITY_TTL) return cached.ok;
+  const ok = pathEnv.split(path.delimiter).some((dir) => {
     if (!dir) return false;
     try {
       accessSync(path.join(dir, file), constants.X_OK);
@@ -11,6 +18,9 @@ function available(file) {
       return false;
     }
   });
+  if (availabilityCache.size > 64) availabilityCache.clear();
+  availabilityCache.set(key, { ok, at: now });
+  return ok;
 }
 function permissions(
   platform,

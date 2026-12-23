@@ -32,6 +32,8 @@
   --hover: #e9e9ec;
   --accent: #1866c1;
   --good: #14805d;
+  --warn: #8f5705;
+  --error: #c4322e;
   --shadow: #1c25400e;
 }
 @media (prefers-color-scheme: dark) {
@@ -45,6 +47,8 @@
     --hover: #2b2d32;
     --accent: #90bdff;
     --good: #77dabb;
+    --warn: var(--color-warn);
+    --error: var(--color-stop);
     --shadow: #0003;
   }
 }
@@ -250,7 +254,7 @@ section {
   font-size: 13px;
 }
 #taskPlan[data-phase="stopped"] {
-  --tone: #bb7710;
+  --tone: var(--warn);
 }
 #taskPlan[data-phase="complete"] {
   --tone: var(--good);
@@ -474,10 +478,11 @@ time {
   font-size: 12px;
 }
 #feed .error {
-  color: #e35d59;
+  color: var(--error);
 }
 #toast {
   position: fixed;
+  z-index: 20;
   bottom: 63px;
   left: calc(50% + 108px);
   transform: translateX(-50%);
@@ -507,6 +512,7 @@ label {
   z-index: 5;
 }
 #upgrade {
+  position: relative;
   display: grid;
   place-items: center;
   width: 32px;
@@ -556,6 +562,9 @@ label {
 @media (prefers-reduced-motion: reduce) {
   #upgrade:disabled::after {
     animation: none;
+  }
+  #updateBar::-webkit-progress-value {
+    transition: none;
   }
 }
 #updateCard {

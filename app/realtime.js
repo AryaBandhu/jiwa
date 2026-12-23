@@ -49,6 +49,16 @@ function connectionFailure(error) {
       return "OpenAI Realtime connection failed. Try again.";
   }
 }
+function safeError(message, fallback) {
+  if (typeof message !== "string") return fallback;
+  const clean = message
+    .replace(/https?:\/\/\S+/gi, "[url]")
+    .replace(/\b(?:sk-|AIza|vck_)[A-Za-z0-9._-]+/g, "[key]")
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, 200);
+  return clean || fallback;
+}
 function refused(status) {
   if (status >= 500)
     return "OpenAI Realtime is temporarily unavailable. Try again shortly.";
@@ -66,7 +76,7 @@ class Live {
     Object.assign(this, callbacks);
     this.generation = 0;
     this.queue = [];
-    const model = this.model || process.env.OPENSKY_MODEL || "gpt-realtime-2.1";
+    const model = this.model || "gpt-realtime-2.1";
     this.ws = new Socket(
       "wss://api.openai.com/v1/realtime?model=" + encodeURIComponent(model),
       {
@@ -237,7 +247,7 @@ class Live {
     }
     this.refresh = setTimeout(
       () => this.prefetch(g).catch((e) => this.fail(e.message)),
-      350,
+      900,
     );
     this.refresh.unref?.();
   }
@@ -269,7 +279,9 @@ class Live {
     switch (e.type) {
       case "error":
         if (e.error?.code !== "response_cancel_not_active")
-          this.fail(e.error?.message || "OpenAI Realtime request failed.");
+          this.fail(
+            safeError(e.error?.message, "OpenAI Realtime request failed."),
+          );
         break;
       case "input_audio_buffer.speech_started":
         this.interrupt();

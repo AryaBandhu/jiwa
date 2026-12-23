@@ -347,7 +347,7 @@ class Gemini {
     // Cancel a running batch locally while the provider detects the new turn.
     if (!this.direct && this.turn) {
       this.loud = isLoud(data) ? this.loud + 1 : 0;
-      if (this.loud >= 4) this.barge();
+      if (this.loud >= 8) this.barge();
     }
   }
   begin() {
@@ -402,7 +402,7 @@ class Gemini {
     const turn = this.begin();
     turn.preparing = true;
     await this.connect();
-    if (this.turn !== turn) return;
+    if (!this.screen || this.turn !== turn) return;
     const data = await this.screen.update(this.direct);
     if (this.turn !== turn) return;
     if (!this.screen.previous?.startsWith(jpeg))
@@ -542,7 +542,7 @@ class Gemini {
       if (late?.length) {
         this.finishTools(
           late.map(({ id, name }) => {
-            this.seen.add(id);
+            this.remember(id);
             return {
               id,
               name,
@@ -871,7 +871,7 @@ class Gemini {
     turn.pending = new Set(calls.map((c) => c.id));
     turn.toolTurn = this.direct;
     turn.rounds += Math.max(1, calls.length);
-    for (const id of turn.pending) this.seen.add(id);
+    for (const id of turn.pending) this.remember(id);
     this.deadline(turn);
     let output;
     let failed = false;
@@ -961,7 +961,7 @@ class Gemini {
     // answered as skipped. Closing the session would end hands-free voice.
     if (turn.pending || turn.rounds + calls.length > 40) {
       const fresh = calls.filter((c) => typeof c.id === "string" && c.id);
-      for (const c of fresh) this.seen.add(c.id);
+      for (const c of fresh) this.remember(c.id);
       const output = turn.pending
         ? "Skipped: another action is still running. Wait for its result."
         : "Stopped after many steps. Tell the user in one short sentence what is left.";
@@ -995,13 +995,18 @@ class Gemini {
         throw Error("Invalid Gemini Live tool call.");
       ids.add(c.id);
     }
+    const results = [];
     const decline = (message) => {
-      for (const id of ids) this.seen.add(id);
-      const answers = calls.map((c) => ({
-        id: c.id,
-        name: c.name,
-        response: { output: "No input sent. " + message },
-      }));
+      for (const id of ids) this.remember(id);
+      const answered = new Map(results.map((r) => [r.id, r]));
+      const answers = calls.map(
+        (c) =>
+          answered.get(c.id) || {
+            id: c.id,
+            name: c.name,
+            response: { output: "No input sent. " + message },
+          },
+      );
       this.finishTools(answers, this.streaming && this.liveFeedback?.());
       this.turn = null;
       turn.controller.abort();
@@ -1071,7 +1076,7 @@ class Gemini {
       turn.rejectedTool = true;
       turn.rounds += calls.length;
       turn.toolTurn = this.direct;
-      for (const id of ids) this.seen.add(id);
+      for (const id of ids) this.remember(id);
       const output =
         "No input was sent. Use the exact supported app name or click the matching visible control instead. Do not use Run or type shell commands. If the target is ambiguous, ask one short question.";
       const results = calls.map((c) => ({
@@ -1124,7 +1129,20 @@ class Gemini {
       previous.some((sent) => isDeepStrictEqual(sent, steps));
     const repeat = actions.length > 0 && actions.every(repeated);
     if (repeat && turn.skipped) {
+      for (const id of ids) this.remember(id);
+      this.finishTools(
+        calls.map((c) => ({
+          id: c.id,
+          name: c.name,
+          response: {
+            output:
+              "Paused a repeated action. Do not retry. Wait for the user.",
+          },
+        })),
+        false,
+      );
       this.turn = null;
+      turn.controller.abort();
       clearTimeout(this.timer);
       this.done("Paused a repeated action. Ask to continue.");
       this.renewIfIdle();
@@ -1137,8 +1155,7 @@ class Gemini {
     turn.pending = ids;
     turn.toolTurn = this.direct;
     turn.rounds += calls.length;
-    for (const id of ids) this.seen.add(id);
-    const results = [];
+    for (const id of ids) this.remember(id);
     try {
       // Live audio has no initial text turn. Keep the first lookup local.
       if (!turn.observed && this.observe) {
@@ -1375,6 +1392,11 @@ class Gemini {
       if (this.streaming) this.connect().catch((e) => this.fail(e.message));
     }
   }
+  remember(id) {
+    if (!this.seen.has(id) && this.seen.size >= 2000)
+      this.seen.delete(this.seen.values().next().value);
+    this.seen.add(id);
+  }
   disconnect({ keepDeadline = false } = {}) {
     this.localReceipt = null;
     this.collecting = false;
@@ -1382,7 +1404,12 @@ class Gemini {
     this.inputRun = 0;
     this.quietBlocks = null;
     clearTimeout(this.timeout);
-    if (!keepDeadline) clearTimeout(this.timer);
+    if (!keepDeadline) {
+      clearTimeout(this.timer);
+      this.turn?.controller.abort();
+      this.turn = null;
+      this.seen.clear();
+    }
     this.screen?.close();
     this.screen = null;
     this.ready = false;

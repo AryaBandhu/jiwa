@@ -337,11 +337,13 @@ class Updates {
         );
       });
       // Squirrel can still reject the signature after quitAndInstall is called.
-      engine.on("error", () => {
+      engine.on("error", (error) => {
         if (this.ready) {
           this.ready = null;
           if (this.offer) return this.publish("retry");
           this.failure().catch(() => {});
+        } else {
+          console.warn("Update check error:", error?.message || error);
         }
       });
     }
