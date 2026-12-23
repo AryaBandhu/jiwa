@@ -207,13 +207,15 @@ class LocalVision {
     }).catch((error) => {
       throw requestError(error);
     });
-    if (!response.ok)
+    if (!response.ok) {
+      response.body?.cancel?.().catch(() => {});
       throw Error(
         (here ? "The local server" : studio ? "MonstarX Studio" : "Ollama") +
           " returned " +
           response.status +
           ". Check your vision model and context length.",
       );
+    }
     let data;
     try {
       data = await response.json();
@@ -257,13 +259,13 @@ class LocalVision {
           if (!signal.aborted) this.done(result);
           return;
         }
-        const step = this.shortcuts.match(text, this.language);
         const numbered = this.numbers?.(text);
         if (numbered) {
           const result = await numbered;
           if (!signal.aborted) this.done(result);
           return;
         }
+        const step = this.shortcuts.match(text, this.language);
         if (step) {
           const result = await this.act(validate([step]), true);
           if (signal.aborted) return;
@@ -305,34 +307,49 @@ class LocalVision {
         this.arm();
         this.status("Looking…");
         await this.server();
-        const { kind } = JSON.parse(
-          await this.complete(
-            [
-              { role: "system", content: sortingRules },
-              { role: "user", content: text },
-            ],
-            false,
-            signal,
-            { schema: sorting },
-          ),
-        );
+        let kind;
+        try {
+          ({ kind } =
+            JSON.parse(
+              await this.complete(
+                [
+                  { role: "system", content: sortingRules },
+                  { role: "user", content: text },
+                ],
+                false,
+                signal,
+                { schema: sorting },
+              ),
+            ) ?? {});
+        } catch (error) {
+          if (signal.aborted || error?.name === "TimeoutError") throw error;
+          if (error instanceof SyntaxError)
+            throw Error(
+              "The local model didn’t return valid JSON. Try a shorter request or a different model.",
+            );
+          throw error;
+        }
         if (signal.aborted) return;
         if (kind === "question") return await this.look(text, signal);
       }
       let rejected = false,
         acted = false,
+        verified = false,
         last,
         retry;
       for (let i = 0; i < 20; i++) {
         this.arm();
         this.status(dialogue ? "Thinking locally…" : "Looking…");
-        if (this.here) await this.server();
-        else if (studio) {
-          if ((await studioModel(this.request, signal)) !== this.model)
-            throw Error(
-              "The Studio model changed. Refresh your connection in Settings.",
-            );
-        } else await verifyOllama(this.model, this.request, signal);
+        if (!verified) {
+          if (this.here) await this.server();
+          else if (studio) {
+            if ((await studioModel(this.request, signal)) !== this.model)
+              throw Error(
+                "The Studio model changed. Refresh your connection in Settings.",
+              );
+          } else await verifyOllama(this.model, this.request, signal);
+          verified = true;
+        }
         if (signal.aborted) return;
         if (dialogue) {
           const answer = await this.complete(messages, false, signal, {
@@ -406,12 +423,11 @@ class LocalVision {
         // Small models can ask for the same step again and again. Opensky
         // never repeats a click, so this is where the request ends. Nobody
         // knows whether it worked, so don't say that it did.
-        if (this.here && last && repeats(last, steps))
+        if (last && repeats(last, steps))
           return this.answer(
             text,
             "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.",
           );
-        last = steps;
         let checked;
         try {
           checked = validate(steps);
@@ -426,6 +442,7 @@ class LocalVision {
             ". Nothing changed on screen. Reply again for the same request and follow the schema exactly.";
           continue;
         }
+        last = steps;
         const result = await this.act(checked);
         if (signal.aborted) return;
         acted = true;

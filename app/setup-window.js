@@ -93,7 +93,7 @@ class Setup {
       fullscreenable: false,
       hasShadow: mac,
       show: false,
-      title: "Opensky",
+      title: "Jiwa",
       webPreferences: {
         preload: path.join(__dirname, "setup-preload.js"),
         sandbox: true,
@@ -103,7 +103,7 @@ class Setup {
     });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
-    win.loadFile(path.join(__dirname, file + ".html"));
+    win.loadFile(path.join(__dirname, file + ".html")).catch(() => {});
     return win;
   }
   get active() {
@@ -138,7 +138,7 @@ class Setup {
         workArea.y + Math.max(0, (workArea.height - height) * 0.55),
       ),
     }));
-    win.webContents.on("did-finish-load", () =>
+    win.webContents.once("did-finish-load", () =>
       win.webContents.setZoomFactor(scale),
     );
     whenDrawn(win, () => {
@@ -276,7 +276,13 @@ class Setup {
     }
   }
   drag(event) {
-    if (event.sender !== this.helper?.webContents) return;
+    if (
+      !this.helper ||
+      this.helper.isDestroyed() ||
+      event.sender !== this.helper.webContents ||
+      event.senderFrame !== this.helper.webContents.mainFrame
+    )
+      return;
     const icon = nativeImage
       .createFromPath(path.join(__dirname, "../assets/icon.png"))
       .resize({ width: 74, height: 74 });

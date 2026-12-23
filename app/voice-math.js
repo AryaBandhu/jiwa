@@ -122,7 +122,7 @@ function calculation(text) {
   }
   // “23 ko 7 se divide karo” means 23 / 7.
   const natural = expression.replace(
-    / (?:ko|को) (.{1,40}?) (?:se|से) (?=multiply|guna|गुणा|divide|bhaag|भाग)/u,
+    / (?:ko|को) (.{1,40}?) (?:se|से) (?=multiply|guna|गुणा|divide|bhaag|भाग|ghatao|घटाओ)/u,
     " se $1 ",
   );
   const rule = operations.find(([verb]) => verb.test(natural));

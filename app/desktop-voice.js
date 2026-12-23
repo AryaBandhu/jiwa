@@ -362,7 +362,7 @@ function desktopRequest(input, platform = process.platform) {
   const quick = quickDesktop(text, platform);
   if (quick) return quick;
   const amount =
-    /^(?:(?:scroll )?(thoda|thoda sa|zyada|a little|a bit|a lot|थोड़ा) (up|down|upar|neeche|niche|ऊपर|नीचे)(?: scroll)?(?: karo| kar do| करो)?|scroll (up|down) (a little|a bit|a lot|thoda|zyada))$/u.exec(
+    /^(?:(?:scroll )?(thoda|thoda sa|zyada|jyada|ज्यादा|ज़्यादा|a little|a bit|a lot|थोड़ा) (up|down|upar|neeche|niche|ऊपर|नीचे)(?: scroll)?(?: karo| kar do| करो)?|scroll (up|down) (a little|a bit|a lot|thoda|zyada|jyada|ज्यादा|ज़्यादा))$/u.exec(
       text,
     );
   if (amount)
@@ -370,7 +370,9 @@ function desktopRequest(input, platform = process.platform) {
       kind: "scroll",
       dy:
         (/^(up|upar|ऊपर)$/u.test(amount[2] || amount[3]) ? -1 : 1) *
-        (/^(zyada|a lot)$/.test(amount[1] || amount[4]) ? 1200 : 200),
+        (/^(zyada|jyada|ज्यादा|ज़्यादा|a lot)$/u.test(amount[1] || amount[4])
+          ? 1200
+          : 200),
     };
   return namedPointer(text, platform);
 }

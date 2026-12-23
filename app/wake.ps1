@@ -2,8 +2,12 @@ param([switch]$TestAudio)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Speech
 $culture=[Globalization.CultureInfo]::GetCultureInfo('en-US')
+$installed=[System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
+if($installed -and -not ($installed | Where-Object { $_.Culture.Name -eq $culture.Name })){
+  $culture=$installed[0].Culture
+}
 $engine=[System.Speech.Recognition.SpeechRecognitionEngine]::new($culture)
-$spec=Get-Content -Raw (Join-Path $PSScriptRoot 'wake.json') | ConvertFrom-Json
+$spec=Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'wake.json') | ConvertFrom-Json
 $phrases=[Collections.Generic.List[string]]::new()
 foreach($prefix in $spec.wake){$phrases.Add($prefix)}
 foreach($cmd in $spec.commands.PSObject.Properties.Value){

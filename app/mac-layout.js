@@ -109,14 +109,16 @@ async function minimizeMacWindows(desktop, check) {
   for (const name of new Set(list.map((win) => win.name))) {
     await check();
     const entries = await macLayout(name, runScript, true).catch(() => []);
+    const parsed = entries.map((entry) => ({
+      entry,
+      title: JSON.parse(entry.id).title,
+    }));
     for (const win of list.filter((item) => item.name === name)) {
       await check();
-      const matches = entries.filter(
-        (entry) => JSON.parse(entry.id).title === win.title,
-      );
+      const matches = parsed.filter((item) => item.title === win.title);
       if (
         matches.length === 1 &&
-        (await matches[0].minimize().catch(() => false))
+        (await matches[0].entry.minimize().catch(() => false))
       )
         done++;
     }

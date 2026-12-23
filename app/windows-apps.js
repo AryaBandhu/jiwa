@@ -191,12 +191,20 @@ ConvertTo-Json -InputObject @($rows) -Compress`,
     );
   });
 }
-const storeId = (name) =>
-  storeApps.get(name)?.id ||
-  (Object.hasOwn(apps, name) ? apps[name].id : undefined);
-const installedPath = (name) => desktopApps.get(name)?.file;
-const isWindowsApp = (name) =>
-  windowsApps.includes(name) || !!storeId(name) || !!installedPath(name);
+const normalizeName = (name) =>
+  typeof name === "string" ? name.trim().toLowerCase() : name;
+const storeId = (name) => {
+  const key = normalizeName(name);
+  return (
+    storeApps.get(key)?.id ||
+    (Object.hasOwn(apps, key) ? apps[key].id : undefined)
+  );
+};
+const installedPath = (name) => desktopApps.get(normalizeName(name))?.file;
+const isWindowsApp = (name) => {
+  const key = normalizeName(name);
+  return windowsApps.includes(key) || !!storeId(key) || !!installedPath(key);
+};
 
 function isFile(file) {
   try {
@@ -246,6 +254,7 @@ async function openWindowsApp(
     browserURL,
   } = {},
 ) {
+  if (typeof name === "string") name = name.trim().toLowerCase();
   if (!isWindowsApp(name)) throw Error("Unsupported app");
   const app = Object.hasOwn(apps, name)
     ? apps[name]

@@ -100,6 +100,10 @@ class Extract extends Writable {
       this.left = size;
       this.padding = (512 - (size % 512)) % 512;
       if (this.wanted.has(name) && ["0", "\0", ""].includes(text(156, 157))) {
+        if (this.file != null) {
+          fs.closeSync(this.file);
+          this.file = null;
+        }
         this.name = name;
         this.file = fs.openSync(this.wanted.get(name), "w", 0o755);
       }
@@ -107,7 +111,10 @@ class Extract extends Writable {
     this.rest = data.length ? Buffer.from(data) : Buffer.alloc(0);
   }
   _destroy(error, done) {
-    if (this.file != null) fs.closeSync(this.file);
+    if (this.file != null) {
+      fs.closeSync(this.file);
+      this.file = null;
+    }
     done(error);
   }
 }
@@ -116,7 +123,12 @@ async function extractAll(archive, files) {
   const file = new Extract(
     new Map(files.map(([name, output]) => [name, output + ".new"])),
   );
-  await pipeline(fs.createReadStream(archive), createGunzip(), file);
+  try {
+    await pipeline(fs.createReadStream(archive), createGunzip(), file);
+  } catch (error) {
+    for (const [, output] of files) fs.rmSync(output + ".new", { force: true });
+    throw error;
+  }
   if (files.some(([name]) => !file.found.has(name))) {
     for (const [, output] of files) fs.rmSync(output + ".new", { force: true });
     throw new DownloadError("changed");

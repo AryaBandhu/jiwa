@@ -12,6 +12,22 @@ function prompt(preferences) {
   );
 }
 
+function isPcm24k(mime) {
+  return (
+    typeof mime === "string" &&
+    /^audio\/pcm\s*;/i.test(mime) &&
+    /(?:^|;)\s*rate=24000\s*(?:;|$)/i.test(mime)
+  );
+}
+
+function parseArgs(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 // Live output is 24 kHz mono PCM16, independent of the microphone rate.
 function pcm(data) {
   if (
@@ -104,11 +120,10 @@ function google(key, model, preferences) {
         transcript: content?.inputTranscription?.text,
         interrupted: content?.interrupted,
         cancelled: e.toolCallCancellation?.ids,
-        audio: content?.modelTurn?.parts?.flatMap(({ inlineData }) =>
-          /^audio\/pcm;\s*rate=24000$/i.test(inlineData?.mimeType)
-            ? pcm(inlineData.data)
-            : [],
-        ),
+        audio: content?.modelTurn?.parts?.flatMap((part) => {
+          const inlineData = part?.inlineData;
+          return isPcm24k(inlineData?.mimeType) ? pcm(inlineData.data) : [];
+        }),
         delta: content?.outputTranscription?.text,
         calls: e.toolCall?.functionCalls,
         done:
@@ -151,7 +166,24 @@ function router(key, model, preferences) {
         type: "input_image",
         image_url: "data:image/jpeg;base64," + data,
       }),
-    text: (text) => [message({ type: "input_text", text }), respond],
+    text: (text, data) => [
+      item({
+        type: "message",
+        role: "user",
+        content: [
+          ...(data
+            ? [
+                {
+                  type: "input_image",
+                  image_url: "data:image/jpeg;base64," + data,
+                },
+              ]
+            : []),
+          { type: "input_text", text },
+        ],
+      }),
+      respond,
+    ],
     results: (calls, _data, finished = false) => [
       ...calls.map((c) =>
         item({
@@ -180,17 +212,19 @@ function router(key, model, preferences) {
         case "response.output_text.delta":
           return { delta: e.delta };
         case "response.done": {
+          if (!e.response || typeof e.response !== "object")
+            return { error: true };
           if (e.response.status === "cancelled") return { interrupted: true };
           if (e.response.status !== "completed") return { error: true };
           const calls = e.response.output?.filter(
-            (i) => i.type === "function_call",
+            (i) => i?.type === "function_call",
           );
           if (!calls?.length) return { done: true };
           return {
             calls: calls.map((c) => ({
               id: c.call_id,
               name: c.name,
-              args: c.status === "completed" ? JSON.parse(c.arguments) : null,
+              args: c.status === "completed" ? parseArgs(c.arguments) : null,
             })),
           };
         }

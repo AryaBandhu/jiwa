@@ -76,12 +76,26 @@ function start(adapter) {
   try {
     sound = fs.readFileSync(soundPath, "utf8") !== "off";
   } catch {}
+  const hasLab = windows && fs.existsSync(labPython);
+  const writeAtomic = (filePath, value) => {
+    const tmp = filePath + ".tmp";
+    fs.writeFileSync(tmp, value);
+    fs.renameSync(tmp, filePath);
+  };
+  const powershell = () => {
+    const root = process.env.SystemRoot;
+    return root
+      ? path.join(root, "System32/WindowsPowerShell/v1.0/powershell.exe")
+      : null;
+  };
   let listener,
     wakeState = "off",
     // "live" or "local" while the person wants Hey Jiwa. An AI voice session
     // pauses the listener; it comes back when that session ends.
     wakeMode = null,
     idle,
+    wakeTimer,
+    dictationTimer,
     pending = false;
   const state = () => ({
     ...adapter.state(),
@@ -90,7 +104,7 @@ function start(adapter) {
     sound,
     // Hey Jiwa, dictation and spoken replies use Windows speech.
     windows,
-    lab: windows && fs.existsSync(labPython),
+    lab: hasLab,
   });
   let chimed = 0;
   function chime(kind = "on") {
@@ -103,6 +117,8 @@ function start(adapter) {
   }
   function disableWake() {
     clearTimeout(idle);
+    clearTimeout(wakeTimer);
+    wakeTimer = null;
     wakeState = "off";
     if (listener) {
       listener.kill();
@@ -110,13 +126,19 @@ function start(adapter) {
     }
   }
   function enableWake(cloud) {
+    disableWake();
+    const ps = powershell();
+    if (!ps) {
+      notify("error", "Windows PowerShell is unavailable.");
+      return;
+    }
     wakeMode = cloud ? "live" : "local";
     const { Listener } = require("./wake");
     const session = new Listener();
     const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH } =
       process.env;
     const child = (listener = spawn(
-      path.join(SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
+      ps,
       ["-NoProfile", "-NonInteractive", "-File", script("wake.ps1")],
       {
         env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
@@ -126,7 +148,11 @@ function start(adapter) {
     ));
     wakeState = "starting";
     notify("wake", "Starting local speech recognition");
+    const rl = require("node:readline").createInterface({
+      input: child.stdout,
+    });
     const failed = () => {
+      rl.close();
       if (listener === child) {
         disableWake();
         notify(
@@ -137,9 +163,8 @@ function start(adapter) {
     };
     child.on("error", failed);
     child.on("exit", failed);
-    require("node:readline")
-      .createInterface({ input: child.stdout })
-      .on("line", async (line) => {
+    child.on("close", () => rl.close());
+    rl.on("line", async (line) => {
         if (listener !== child) return;
         const standby = () => {
           wakeState = cloud ? "armed" : "standby";
@@ -277,10 +302,12 @@ function start(adapter) {
     if (!speak || listener || dictation || adapter.state().voice || !text)
       return;
     if (speaker) speaker.kill();
+    const ps = powershell();
+    if (!ps) return;
     const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH } =
       process.env;
     const p = (speaker = spawn(
-      path.join(SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
+      ps,
       ["-NoProfile", "-NonInteractive", "-File", script("speak.ps1")],
       {
         env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
@@ -321,7 +348,9 @@ function start(adapter) {
   });
   pulse.setIgnoreMouseEvents(true);
   pulse.setContentProtection(true);
-  pulse.loadFile(path.join(__dirname, "pulse.html"));
+  pulse.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  pulse.webContents.on("will-navigate", (e) => e.preventDefault());
+  pulse.loadFile(path.join(__dirname, "pulse.html")).catch(() => {});
   w.on("restore", () => pulse.isDestroyed() || pulse.hide());
   const notify = (kind, text = "") => {
     if (kind === "voice" || kind === "stop") disableWake();
@@ -330,8 +359,10 @@ function start(adapter) {
     if (kind === "ended") {
       chime("off");
       // Hands-free: listen for Hey Jiwa again once the AI voice session ends.
-      if (wakeMode && !listener && !w.isDestroyed())
-        setTimeout(() => {
+      if (wakeMode && !listener && !w.isDestroyed()) {
+        clearTimeout(wakeTimer);
+        wakeTimer = setTimeout(() => {
+          wakeTimer = null;
           if (
             wakeMode &&
             !listener &&
@@ -340,11 +371,13 @@ function start(adapter) {
           )
             enableWake(wakeMode === "live");
         }, 900);
+      }
     }
     if (!w.isDestroyed())
       w.webContents.send("jiwa:event", { kind, text, ...state() });
     if (pulse.isDestroyed() || w.isDestroyed()) return;
     if (kind === "stop") {
+      clearTimeout(fade);
       pulse.hide();
       return;
     }
@@ -395,6 +428,8 @@ function start(adapter) {
       speaker = null;
     }
     if (dictation) {
+      clearTimeout(dictationTimer);
+      dictationTimer = null;
       dictation.kill();
       dictation = null;
     }
@@ -414,10 +449,21 @@ function start(adapter) {
       );
       return;
     }
+    if (dictation) {
+      clearTimeout(dictationTimer);
+      dictationTimer = null;
+      dictation.kill();
+      dictation = null;
+    }
+    const ps = powershell();
+    if (!ps) {
+      notify("error", "Windows PowerShell is unavailable.");
+      return;
+    }
     const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH } =
       process.env;
     const p = (dictation = spawn(
-      path.join(SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
+      ps,
       ["-NoProfile", "-NonInteractive", "-File", script("dictate.ps1")],
       {
         env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
@@ -428,8 +474,12 @@ function start(adapter) {
     adapter.dictating?.();
     notify("dictating", "Starting Windows speech • English US");
     const resumeToken = generation;
+    const rl = require("node:readline").createInterface({ input: p.stdout });
     async function end(text) {
       if (dictation !== p) return;
+      clearTimeout(dictationTimer);
+      dictationTimer = null;
+      rl.close();
       dictation = null;
       p.kill();
       if (prefix) {
@@ -452,19 +502,19 @@ function start(adapter) {
           : "No speech detected. Check your Windows microphone.",
       );
     }
-    require("node:readline")
-      .createInterface({ input: p.stdout })
-      .on("line", (s) => {
-        if (dictation !== p) return;
-        if (s === "READY" && prefix)
-          notify("dictating", "What should I search for on YouTube?");
-        else if (s === "READY")
-          notify("dictating", "Listening locally • one English command");
-        if (s.startsWith("TEXT ")) end(s.slice(5));
-      });
+    rl.on("line", (s) => {
+      if (dictation !== p) return;
+      if (s === "READY" && prefix)
+        notify("dictating", "What should I search for on YouTube?");
+      else if (s === "READY")
+        notify("dictating", "Listening locally • one English command");
+      if (s.startsWith("TEXT ")) end(s.slice(5));
+    });
     p.on("exit", () => end());
     p.on("error", () => end());
-    setTimeout(() => end(), 20000).unref();
+    p.on("close", () => rl.close());
+    dictationTimer = setTimeout(() => end(), 20000);
+    dictationTimer.unref?.();
   }
   function show() {
     if (!w.isDestroyed()) {
@@ -488,18 +538,21 @@ function start(adapter) {
       { env, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
     ));
     notify("lab", "Freefall • starting offline test");
-    require("node:readline")
-      .createInterface({ input: child.stdout })
-      .on("line", (s) => {
-        if (lab === child && s.length < 120) notify("lab", s);
-      });
+    const rl = require("node:readline").createInterface({
+      input: child.stdout,
+    });
+    rl.on("line", (s) => {
+      if (lab === child && s.length < 120) notify("lab", s);
+    });
     child.on("error", () => {
+      rl.close();
       if (lab === child) {
         lab = null;
         notify("error", "Freefall environment unavailable");
       }
     });
     child.on("exit", (code) => {
+      rl.close();
       if (lab === child) {
         lab = null;
         notify(
@@ -508,6 +561,7 @@ function start(adapter) {
         );
       }
     });
+    child.on("close", () => rl.close());
   }
   let lastSite,
     expires = 0;
@@ -615,6 +669,7 @@ function start(adapter) {
       return state();
     }
     if (op === "scan" || op === "install" || op === "daily") {
+      if (!w.isFocused()) return;
       if (op === "daily" && typeof data === "boolean") adapter.daily(data);
       if (op === "scan") await adapter.scan();
       if (op === "install" && typeof data === "string")
@@ -622,13 +677,15 @@ function start(adapter) {
       return state();
     }
     if (op === "theme" && themes.includes(data)) {
+      if (!w.isFocused()) return;
       nativeTheme.themeSource = data;
-      fs.writeFileSync(themePath, data);
+      writeAtomic(themePath, data);
       return state();
     }
     if (op === "sound") {
+      if (!w.isFocused()) return;
       sound = data === true;
-      fs.writeFileSync(soundPath, sound ? "on" : "off");
+      writeAtomic(soundPath, sound ? "on" : "off");
       if (sound) {
         chimed = 0;
         chime("on");
@@ -640,6 +697,7 @@ function start(adapter) {
       return state();
     }
     if (op === "speak") {
+      if (!w.isFocused()) return;
       speak = data === true;
       if (!speak && speaker) {
         speaker.kill();
@@ -658,7 +716,10 @@ function start(adapter) {
         /^(stop|ruko|रुको)$/i.test(data.trim()))
     )
       return halt();
-    if (op === "quit") return app.quit();
+    if (op === "quit") {
+      if (!w.isFocused()) return;
+      return app.quit();
+    }
     if (
       op === "send" &&
       typeof data === "string" &&
@@ -707,6 +768,7 @@ function start(adapter) {
       }
     }
     if (op === "demo") {
+      if (!w.isFocused()) return;
       demo();
       return;
     }
@@ -734,10 +796,12 @@ function start(adapter) {
   });
   w.once("closed", () => {
     disableWake();
+    clearTimeout(dictationTimer);
     if (speaker) speaker.kill();
     if (dictation) dictation.kill();
     if (lab) lab.kill();
     clearTimeout(fade);
+    if (!pulse.isDestroyed()) pulse.destroy();
     app.quit();
   });
   w.once("ready-to-show", () => {
@@ -746,7 +810,7 @@ function start(adapter) {
     else if (windows && !adapter.trayOnly) w.minimize();
     notify("ready", "Windows controller ready");
   });
-  w.loadFile(path.join(__dirname, "jiwa.html"));
+  w.loadFile(path.join(__dirname, "jiwa.html")).catch(() => {});
   const occupied = () =>
     !!(openingPage || lab || dictation || pending || speaker);
   return {

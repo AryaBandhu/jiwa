@@ -76,14 +76,14 @@ async function systemShortcuts(run = promisify(execFile)) {
   }
   return list;
 }
-async function conflict(value, platform = process.platform, run) {
+async function conflict(value, platform = process.platform, run, list) {
   if (platform !== "darwin") return null;
   const parsed = parse(value, platform);
   const code = codes[parsed?.key];
   if (code === undefined) return null;
   const mask = parsed.keys.reduce((sum, k) => sum | flags[k], 0);
   const all = flags.Shift | flags.Control | flags.Alt | flags.Command;
-  for (const [id, entry] of await systemShortcuts(run))
+  for (const [id, entry] of list ?? (await systemShortcuts(run)))
     if (entry.code === code && (entry.flags & all) === mask)
       return owners[id] || "system";
   return null;
@@ -106,12 +106,14 @@ class Hotkey {
     }
   }
   async start(saved) {
+    const list =
+      this.platform === "darwin" ? await systemShortcuts(this.run) : undefined;
     const wanted = parse(saved, this.platform) ? [saved] : [];
     for (const value of [...new Set([...wanted, ...standards])]) {
-      if (await conflict(value, this.platform, this.run)) continue;
+      if (await conflict(value, this.platform, this.run, list)) continue;
       if (this.register(value)) {
         this.current = value;
-        await this.macShortcut();
+        await this.macShortcut(list);
         // Say so when the keys they picked stopped being available.
         this.lost = !!wanted.length && value !== saved;
         return value;
@@ -119,11 +121,11 @@ class Hotkey {
     }
     return null;
   }
-  async macShortcut() {
+  async macShortcut(list) {
     this.extra = null;
     if (this.platform !== "darwin" || this.current === "Control+Space") return;
     if (
-      !(await conflict("Control+Space", this.platform, this.run)) &&
+      !(await conflict("Control+Space", this.platform, this.run, list)) &&
       this.register("Control+Space")
     )
       this.extra = "Control+Space";

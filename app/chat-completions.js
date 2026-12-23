@@ -108,13 +108,13 @@ class ChatCompletions {
           if (!turn.signal.aborted) this.done(result);
           return;
         }
-        const step = this.shortcuts.match(text, this.language);
         const numbered = this.numbers?.(text);
         if (numbered) {
           const result = await numbered;
           if (!turn.signal.aborted) this.done(result);
           return;
         }
+        const step = this.shortcuts.match(text, this.language);
         if (step) {
           const result = await this.act(validate([step]), true);
           if (turn.signal.aborted) return;
@@ -177,7 +177,8 @@ class ChatCompletions {
         }).catch((e) => {
           throw Error(this.failure(e));
         });
-        if (!res.ok)
+        if (!res.ok) {
+          res.body?.cancel?.().catch(() => {});
           throw Error(
             {
               401: "Check your " + label + " API key.",
@@ -186,6 +187,7 @@ class ChatCompletions {
             }[res.status] ||
               label + " returned " + res.status + ". Check model availability.",
           );
+        }
         const message = await this.read(
           res,
           requestSignal,
@@ -259,6 +261,7 @@ class ChatCompletions {
       tools: dialogue
         ? undefined
         : [{ type: "function", function: { name, description, parameters } }],
+      ...(dialogue ? {} : { parallel_tool_calls: false }),
       ...this.options?.(),
     };
   }

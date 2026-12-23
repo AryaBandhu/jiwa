@@ -16,9 +16,10 @@ function wave(data, rate = 24000) {
   return "data:audio/wav;base64," + Buffer.concat([h, data]).toString("base64");
 }
 function isLoud(data) {
+  const end = data.length - (data.length % 2);
   let power = 0;
-  for (let i = 0; i < data.length; i += 2) power += data.readInt16LE(i) ** 2;
-  return power > (data.length / 2) * 380 ** 2;
+  for (let i = 0; i < end; i += 2) power += data.readInt16LE(i) ** 2;
+  return end > 0 && power > (end / 2) * 380 ** 2;
 }
 function noTranscript(client) {
   // Clear any provisional words so they don't look like an accepted command.
@@ -93,6 +94,7 @@ class Speech {
   discardPartial() {
     this.partialRequest?.controller.abort();
     this.partialRequest = null;
+    this.partialQuiet = 0;
   }
   startPartial() {
     if (!this.onPartial || this.parts.length < 12 || this.parts.length > 150)
@@ -187,6 +189,7 @@ class Speech {
     this.discardTranscript();
     this.discardPartial();
     this.partialBlocks = 0;
+    this.partialQuiet = 0;
     this.attempts = 0;
     this.parts = [];
     this.loud = 0;
@@ -227,7 +230,8 @@ class Speech {
           this.quiet >= this.pauseBlocks - 7 ? this.loud : this.voiced + 1;
         this.discardTranscript();
       } else if (loud && this.pending) this.pending.stale = true;
-      if (!loud) this.discardPartial();
+      this.partialQuiet = loud ? 0 : this.partialQuiet + 1;
+      if (!loud && this.partialQuiet >= 3) this.discardPartial();
       if (talking && !this.partialRequest) {
         this.partialBlocks++;
         if (this.partialBlocks >= previewBlocks) {

@@ -891,7 +891,9 @@ const screens = {
     }
     function problem(error) {
       const text = reason(error);
-      const silent = text === tr("No answer from this address.");
+      const silent =
+        text === "No answer from this address." ||
+        text === tr("No answer from this address.");
       tag.replaceChildren(
         h("i.st.no"),
         tr(silent ? "No answer" : "Not connected"),
@@ -1327,12 +1329,22 @@ document.onkeydown = (event) => {
   if (event.isComposing) return;
   if (event.key === "Enter" && event.target === view.querySelector("h1"))
     $("next")?.click();
+  if (
+    event.key === "Escape" &&
+    !view.querySelector(".st.go") &&
+    !["INPUT", "TEXTAREA", "SELECT"].includes(event.target?.tagName)
+  )
+    sky.send("close");
 };
 // System Settings may have changed something while this window was away.
 window.addEventListener("focus", async () => {
   if (!prefs) return;
   const before = JSON.stringify(prefs.permissions);
-  prefs = await sky.invoke("settings");
+  try {
+    prefs = await sky.invoke("settings");
+  } catch {
+    return;
+  }
   if (step === "access" && JSON.stringify(prefs.permissions) !== before)
     go("access", trouble);
 });

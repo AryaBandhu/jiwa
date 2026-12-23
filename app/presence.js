@@ -49,11 +49,23 @@ class Presence {
     Object.assign(this, { state, choose, open, tr });
     this.tip = "Jiwa";
     ipcMain.on("menu:size", (event, height) => {
-      if (event.sender !== this.menu?.webContents) return;
+      if (
+        !this.menu ||
+        this.menu.isDestroyed() ||
+        event.sender !== this.menu.webContents ||
+        event.senderFrame !== this.menu.webContents.mainFrame
+      )
+        return;
       if (Number.isFinite(height)) this.place(Math.ceil(height));
     });
     ipcMain.on("menu:choose", (event, id) => {
-      if (event.sender !== this.menu?.webContents) return;
+      if (
+        !this.menu ||
+        this.menu.isDestroyed() ||
+        event.sender !== this.menu.webContents ||
+        event.senderFrame !== this.menu.webContents.mainFrame
+      )
+        return;
       this.menu.hide();
       if (typeof id === "string" && id) this.pick(id);
     });
@@ -171,13 +183,14 @@ class Presence {
     menu.on("hide", () => (this.hidden = Date.now()));
     // If it can't load, the system's own menu still works.
     menu.webContents.on("did-fail-load", () => {
-      menu.destroy();
+      if (this.menu === menu) this.menu = null;
+      if (!menu.isDestroyed()) menu.destroy();
       this.tray?.popUpContextMenu(Menu.buildFromTemplate(this.template()));
     });
-    menu.loadFile(path.join(__dirname, "menu.html"));
+    menu.loadFile(path.join(__dirname, "menu.html")).catch(() => {});
   }
   place(height) {
-    if (!this.menu || !this.tray) return;
+    if (!this.menu || this.menu.isDestroyed() || !this.tray) return;
     this.menu.setBounds(
       beside(this.tray.getBounds(), { width, height }, (point) =>
         screen.getDisplayNearestPoint(point),

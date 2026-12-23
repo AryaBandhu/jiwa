@@ -80,8 +80,11 @@ public sealed class ActiveWindow {
   public ActiveWindow(int self) {
     this.self = self;
     // PER_MONITOR_AWARE_V2 keeps the native hit test in UIA physical pixels.
-    if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero)
-      throw new InvalidOperationException();
+    try {
+      if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero)
+        SetThreadDpiAwarenessContext(new IntPtr(-3));
+    } catch (EntryPointNotFoundException) {
+    }
     handle = GetForegroundWindow();
     GetWindowThreadProcessId(handle, out owner);
     if (self <= 0 || owner == self || owner <= 0 || !Active()) throw new InvalidOperationException();
@@ -271,7 +274,7 @@ public sealed class ActiveWindow {
       }
       foreach (AutomationElement button in tab.CachedChildren) {
         if (button.Cached.ControlType != ControlType.Button || !Allowed(button)) continue;
-        var name = button.Cached.Name.Trim().ToLowerInvariant();
+        var name = (button.Cached.Name ?? "").Trim().ToLowerInvariant();
         if (name != "close" && name != "close tab" && name != "बंद करें" && name != "टैब बंद करें") continue;
         var p = Center(button);
         if (p == null || !tab.Cached.BoundingRectangle.Contains(new Point(p[0],p[1]))) continue;
@@ -406,51 +409,52 @@ public sealed class ActiveWindow {
 $line = [Console]::ReadLine()
 if ($null -eq $line) { exit 0 }
 $request = ConvertFrom-Json -InputObject $line
-$view = [ActiveWindow]::new($request.self)
-if ($request.tabs -or $request.lookup) {
-  while ($null -ne $request) {
-    try {
-      if ($request.lookup) {
-        if ($request.window) {
-          if ($request.window -cne $view.window) { throw 'changed' }
-          $view.Probe($request.x, $request.y)
-        } else {
-          $view.Walk()
-        }
-        if (!$view.Active()) { throw 'changed' }
-        $writer.WriteLine((ConvertTo-Json -InputObject $view -Depth 4 -Compress))
-      } else {
-        $newTab = $null
-        if ($request.probe -eq "new-tab") { $newTab = $view.BrowserButton($false) }
-        $reload = $null
-        if ($request.probe -eq "reload") { $reload = $view.BrowserButton($true) }
-        $address = $null
-        if ($request.probe -eq "address") { $address = $view.AddressFocus() }
-        $tabs = $view.Tabs($request.probe, $request.header)
-        if (!$view.Active()) { throw 'changed' }
-        $writer.WriteLine((ConvertTo-Json -InputObject @{window=$view.window; tabs=$tabs; newTab=$newTab; address=$address; reload=$reload} -Depth 5 -Compress))
-      }
-    } catch { $writer.WriteLine('null') }
-    # Keep only the compiled helper warm. No control tree is reused between reads.
-    $view = $null
-    $tabs = $null
-    $address = $null
-    $line = [Console]::ReadLine()
-    if ($null -eq $line) { exit 0 }
-    $request = ConvertFrom-Json -InputObject $line
-    $view = [ActiveWindow]::new($request.self)
+if (-not ($request.tabs -or $request.lookup)) {
+  $view = [ActiveWindow]::new($request.self)
+  if ($request.window) {
+    if ($request.window -cne $view.window) { exit 1 }
+    $view.Probe($request.x, $request.y)
+  } else {
+    $view.Walk()
   }
+  if (!$view.Active()) { exit 1 }
+  $writer.WriteLine((ConvertTo-Json -InputObject $view -Depth 4 -Compress))
+  if ($request.press -and [Console]::ReadLine() -ceq 'invoke') {
+    $writer.WriteLine($view.Press().ToString().ToLowerInvariant())
+  }
+  exit 0
 }
-if ($request.window) {
-  if ($request.window -cne $view.window) { exit 1 }
-  $view.Probe($request.x, $request.y)
-} else {
-  $view.Walk()
-}
-if (!$view.Active()) { exit 1 }
-$writer.WriteLine((ConvertTo-Json -InputObject $view -Depth 4 -Compress))
-if ($request.press -and [Console]::ReadLine() -ceq 'invoke') {
-  $writer.WriteLine($view.Press().ToString().ToLowerInvariant())
+while ($null -ne $request) {
+  try {
+    $view = [ActiveWindow]::new($request.self)
+    if ($request.lookup) {
+      if ($request.window) {
+        if ($request.window -cne $view.window) { throw 'changed' }
+        $view.Probe($request.x, $request.y)
+      } else {
+        $view.Walk()
+      }
+      if (!$view.Active()) { throw 'changed' }
+      $writer.WriteLine((ConvertTo-Json -InputObject $view -Depth 4 -Compress))
+    } else {
+      $newTab = $null
+      if ($request.probe -eq "new-tab") { $newTab = $view.BrowserButton($false) }
+      $reload = $null
+      if ($request.probe -eq "reload") { $reload = $view.BrowserButton($true) }
+      $address = $null
+      if ($request.probe -eq "address") { $address = $view.AddressFocus() }
+      $tabs = $view.Tabs($request.probe, $request.header)
+      if (!$view.Active()) { throw 'changed' }
+      $writer.WriteLine((ConvertTo-Json -InputObject @{window=$view.window; tabs=$tabs; newTab=$newTab; address=$address; reload=$reload} -Depth 5 -Compress))
+    }
+  } catch { $writer.WriteLine('null') }
+  # Keep only the compiled helper warm. No control tree is reused between reads.
+  $view = $null
+  $tabs = $null
+  $address = $null
+  $line = [Console]::ReadLine()
+  if ($null -eq $line) { exit 0 }
+  $request = ConvertFrom-Json -InputObject $line
 }
 `;
 
@@ -659,7 +663,7 @@ function createAdapter(start = process.platform === "win32" && spawn, reader) {
 
 // Start compilation on a partial utterance, without inspecting any window.
 // Keep the reader warm for consecutive tabs. It never issues input itself.
-function tabReader() {
+function tabReader(start = spawn) {
   let child, pending, timer;
   function stop() {
     clearTimeout(timer);
@@ -671,7 +675,7 @@ function tabReader() {
   function prepare() {
     clearTimeout(timer);
     if (!child) {
-      const running = (child = openHelper(spawn));
+      const running = (child = openHelper(start));
       const failed = () => {
         if (running === child) stop();
       };

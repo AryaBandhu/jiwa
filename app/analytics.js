@@ -73,8 +73,10 @@ function createTransport(key, intercept) {
   ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false));
   ses.setPermissionCheckHandler(() => false);
   ses.on("will-download", (e) => e.preventDefault());
+  let closed = false;
   ses.protocol.handle("https", async (request) => {
     try {
+      if (closed) return new Response(null, { status: 503 });
       if (request.url === origin) return page();
       if (request.url !== tag && !allowed(request.url))
         return new Response(null, { status: 403 });
@@ -91,6 +93,7 @@ function createTransport(key, intercept) {
           "Content-Type": request.headers.get("Content-Type") || "text/plain",
         };
       }
+      if (closed) return new Response(null, { status: 503 });
       if (intercept && request.url !== tag)
         return intercept(new Request(request.url, options));
       return await ses.fetch(request.url, options);
@@ -117,11 +120,13 @@ function createTransport(key, intercept) {
   let lastAttempt = 0,
     ready;
   function initialize() {
+    if (closed || win.isDestroyed()) return Promise.resolve(false);
     lastAttempt = Date.now();
     return win
       .loadURL(origin)
-      .then(() =>
-        wc.executeJavaScript(`
+      .then(() => {
+        if (closed || win.isDestroyed()) return false;
+        return wc.executeJavaScript(`
     if (!window.google_tag_manager) throw Error('Google tag unavailable');
     window.dataLayer = window.dataLayer || [];
     window.gtag = function(){ dataLayer.push(arguments); };
@@ -129,20 +134,18 @@ function createTransport(key, intercept) {
     gtag('js',new Date());
     gtag('config','${id}',{cookie_domain:'none',send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false});
     true;
-  `),
-      )
+  `);
+      })
       .catch(() => false);
   }
   return {
     async send(name, params) {
+      if (closed || win.isDestroyed()) return;
       ready ??= initialize();
-      if (
-        !(await ready) &&
-        !win.isDestroyed() &&
-        Date.now() - lastAttempt >= 60000
-      )
-        ready = initialize();
-      if ((await ready) && !win.isDestroyed())
+      const loaded = await ready;
+      if (closed || win.isDestroyed()) return;
+      if (!loaded && Date.now() - lastAttempt >= 60000) ready = initialize();
+      if ((await ready) && !closed && !win.isDestroyed())
         await wc.executeJavaScript(
           "window.gtag('event'," +
             JSON.stringify(name) +
@@ -152,8 +155,12 @@ function createTransport(key, intercept) {
         );
     },
     close(clear) {
+      if (closed) return;
+      closed = true;
       if (!win.isDestroyed()) win.destroy();
-      ses.protocol.unhandle("https");
+      try {
+        ses.protocol.unhandle("https");
+      } catch {}
       if (clear) return ses.clearStorageData();
     },
   };
@@ -198,6 +205,7 @@ function analytics({
       send("first_opt_in");
     } else if (enabled === false) {
       clearInterval(timer);
+      timer = null;
       const old = transport;
       transport = null;
       save(null);
@@ -213,7 +221,15 @@ function analytics({
     },
     end() {
       clearInterval(timer);
+      timer = null;
       send("desktop_close");
+    },
+    close() {
+      clearInterval(timer);
+      timer = null;
+      const old = transport;
+      transport = null;
+      return old?.close(false);
     },
   };
 }

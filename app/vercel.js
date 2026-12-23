@@ -9,8 +9,13 @@ async function gatewayModels(request = fetch) {
     signal: AbortSignal.timeout(8000),
     redirect: "error",
   });
-  if (!response.ok) throw Error("Vercel AI Gateway model list unavailable.");
-  const { data } = await response.json();
+  if (!response.ok) {
+    response.body?.cancel?.().catch(() => {});
+    throw Error("Vercel AI Gateway model list unavailable.");
+  }
+  const data = (await response.json())?.data;
+  if (!Array.isArray(data))
+    throw Error("Vercel AI Gateway model list unavailable.");
   return data
     .filter(
       (m) =>

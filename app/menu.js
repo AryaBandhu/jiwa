@@ -10,7 +10,7 @@ menuBridge.items(({ platform, state, kind, items }) => {
       h(
         "div",
         null,
-        h("b", null, "Opensky"),
+        h("b", null, "Jiwa"),
         h("small" + (kind ? "." + kind : ""), null, state),
       ),
     ),
@@ -29,6 +29,7 @@ menuBridge.items(({ platform, state, kind, items }) => {
 });
 document.onkeydown = (event) => {
   const list = [...menu.querySelectorAll("button")];
+  if (!list.length) return;
   const now = list.indexOf(document.activeElement);
   const { key } = event;
   let next;

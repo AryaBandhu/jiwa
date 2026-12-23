@@ -6,6 +6,9 @@
     <true/>
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
     <true/>
+    <!-- Required only while macOS builds are ad-hoc signed and unnotarized so
+         Electron and koffi.node can load. Remove once Developer ID signing
+         and notarization are enabled. -->
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
     <key>com.apple.security.device.audio-input</key>

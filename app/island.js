@@ -77,8 +77,12 @@ function readNotches() {
   try {
     const { named, sel, object, count, item, answers, box } = objc();
     const screens = object(named("NSScreen"), sel("screens"));
+    const total = Number(count(screens, sel("count")));
+    const primaryHeight = total
+      ? box(item(screens, sel("objectAtIndex:"), 0), sel("frame")).d
+      : 0;
     const found = [];
-    for (let i = 0; i < Number(count(screens, sel("count"))); i++) {
+    for (let i = 0; i < total; i++) {
       const screen = item(screens, sel("objectAtIndex:"), i);
       // Before macOS 12 there is no notch to ask about.
       if (!answers(screen, sel("respondsToSelector:"), sel("safeAreaInsets")))
@@ -90,6 +94,7 @@ function readNotches() {
       const right = box(screen, sel("auxiliaryTopRightArea")).c;
       found.push({
         x: frame.a,
+        y: primaryHeight - (frame.b + frame.d),
         width: frame.c,
         height: frame.d,
         notch: { left, width: frame.c - left - right, height: top },
@@ -132,9 +137,13 @@ function giveFront(pid) {
 // The display that has a notch, and where the island's window goes on it.
 function findNotch(displays, notches) {
   for (const display of displays) {
-    const { x, width, height } = display.bounds;
+    const { x, y, width, height } = display.bounds;
     const match = notches.find(
-      (n) => n.x === x && n.width === width && n.height === height,
+      (n) =>
+        n.x === x &&
+        (n.y === undefined || n.y === y) &&
+        n.width === width &&
+        n.height === height,
     );
     const layout = match && islandLayout(display, match.notch);
     if (layout) return { display, ...layout };
@@ -341,23 +350,32 @@ class Island {
       this.sendSizes();
       this.send("island:view", this.current);
     });
-    win.loadFile(path.join(__dirname, "island.html"));
-    const mine = (e) => e.sender === win.webContents;
-    ipcMain.on("island:mouse", (e, over) => {
+    win.loadFile(path.join(__dirname, "island.html")).catch(() => {});
+    const mine = (e) =>
+      e.sender === win.webContents &&
+      e.senderFrame === win.webContents.mainFrame;
+    const onMouse = (e, over) => {
       if (!mine(e) || win.isDestroyed()) return;
       // Clicks reach the island only while the pointer is on it.
       win.setIgnoreMouseEvents(!over, { forward: true });
       // Before any click: whose turn it is to have the keyboard.
       if (over) this.front = frontApp();
-    });
-    ipcMain.on("island:close", (e) => {
+    };
+    const onClose = (e) => {
       if (!mine(e)) return;
       this.close();
       // The person was working in that app. × only stops Jiwa.
       const front = this.front;
-      setTimeout(() => giveFront(front), 60);
-    });
-    ipcMain.on("island:open", (e) => mine(e) && this.open());
+      clearTimeout(this.frontTimer);
+      this.frontTimer = setTimeout(() => {
+        this.frontTimer = null;
+        giveFront(front);
+      }, 60);
+    };
+    const onOpen = (e) => mine(e) && this.open();
+    ipcMain.on("island:mouse", onMouse);
+    ipcMain.on("island:close", onClose);
+    ipcMain.on("island:open", onOpen);
     const moved = () => {
       if (win.isDestroyed()) return;
       this.locate();
@@ -374,6 +392,12 @@ class Island {
     ])
       screen.on(name, moved);
     win.once("closed", () => {
+      clearTimeout(this.timer);
+      clearTimeout(this.hiding);
+      clearTimeout(this.frontTimer);
+      ipcMain.removeListener("island:mouse", onMouse);
+      ipcMain.removeListener("island:close", onClose);
+      ipcMain.removeListener("island:open", onOpen);
       for (const name of [
         "display-added",
         "display-removed",

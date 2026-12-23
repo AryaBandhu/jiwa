@@ -13,7 +13,7 @@ function macAdapter() {
   }
   function invoke(method, { signal, check, ...target }) {
     if (signal.aborted || (!worker && !["snapshot", "tabs"].includes(method)))
-      return null;
+      return Promise.resolve(null);
     if (!worker) {
       worker = new Worker(require.resolve("./worker"), {
         env: {},
@@ -65,9 +65,14 @@ class Access {
     this.adapter?.close?.();
   }
   async run(method, target = {}) {
-    if (!this.adapter || (this.pending && method !== "snapshot")) return null;
+    if (
+      !this.adapter ||
+      (this.pending && (method !== "snapshot" || this.pendingMethod === "press"))
+    )
+      return null;
     this.pending?.abort();
     const controller = (this.pending = new AbortController());
+    this.pendingMethod = method;
     const { signal } = controller;
     const timer = setTimeout(
       () => controller.abort(),
@@ -80,7 +85,10 @@ class Access {
       return null;
     } finally {
       clearTimeout(timer);
-      if (this.pending === controller) this.pending = null;
+      if (this.pending === controller) {
+        this.pending = null;
+        this.pendingMethod = null;
+      }
     }
   }
 }

@@ -2324,12 +2324,16 @@ function translate(locale, text, values = {}) {
 // Text nodes are replaced without touching HTML, controls, or command values.
 function translateDocument(doc, locale) {
   doc.documentElement.lang = locale;
-  if (!Object.hasOwn(translations, locale)) return;
+  if (
+    typeof doc.createTreeWalker !== "function" ||
+    typeof doc.querySelectorAll !== "function"
+  )
+    return;
   const nodes = doc.createTreeWalker(doc.body, 4);
   for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
     if (node.parentElement?.closest("script, style")) continue;
     const key = node.data.trim().replace(/\s+/g, " ");
-    const value = translate(locale, key);
+    const value = translate(locale, key).replaceAll("Opensky", "Jiwa");
     if (value !== key) node.data = value;
   }
   const attrs = ["title", "aria-label", "placeholder", "label"];
@@ -2340,15 +2344,25 @@ function translateDocument(doc, locale) {
       if (element.hasAttribute(attr))
         element.setAttribute(
           attr,
-          translate(locale, element.getAttribute(attr)),
+          translate(locale, element.getAttribute(attr)).replaceAll(
+            "Opensky",
+            "Jiwa",
+          ),
         );
     }
   }
 }
 
 let uiLanguage = "en";
-function tr(text, values) {
-  return translate(uiLanguage, text, values).replaceAll("Opensky", "Jiwa");
+function tr(text, values = {}) {
+  if (typeof text !== "string") return text;
+  const messages = translations[uiLanguage];
+  const template = (
+    messages && Object.hasOwn(messages, text) ? messages[text] : text
+  ).replaceAll("Opensky", "Jiwa");
+  return template.replace(/\{([a-z]+)\}/g, (token, key) =>
+    Object.hasOwn(values, key) ? String(values[key]) : token,
+  );
 }
 
 function setUiLanguage(locale) {

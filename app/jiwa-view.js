@@ -11,16 +11,23 @@ const icons = {
     "M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
   arrow: "M12 20V4M5 11l7-7 7 7",
 };
-for (const i of all("[data-icon]"))
-  i.innerHTML =
-    '<svg viewBox="0 0 24 24"><path d="' + icons[i.dataset.icon] + '"/></svg>';
+for (const i of all("[data-icon]")) {
+  const path = icons[i.dataset.icon];
+  if (!path) continue;
+  i.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>';
+}
 for (let i = 0; i < 5; i++) $("wave").append(document.createElement("b"));
+let signalFrame, pendingSignal;
 pilot.level((value) => {
-  if (current.voice && !current.muted)
-    $("wave").style.setProperty(
-      "--signal",
-      String(Math.min(1, 0.08 + value * 1.4)),
-    );
+  if (!current.voice || current.muted) return;
+  pendingSignal = String(Math.min(1, 0.08 + value * 1.4));
+  if (signalFrame) return;
+  signalFrame = requestAnimationFrame(() => {
+    signalFrame = null;
+    if (current.voice && !current.muted && pendingSignal !== undefined)
+      $("wave").style.setProperty("--signal", pendingSignal);
+    pendingSignal = undefined;
+  });
 });
 let modeChosen = false;
 let current = {},
@@ -70,8 +77,12 @@ $("micInput").onchange = async () => {
   const picker = $("micInput");
   picker.disabled = true;
   $("micResult").textContent = "";
-  if (!(await action("micDevice", picker.value))) await action("state");
-  refreshMicrophones();
+  try {
+    if (!(await action("micDevice", picker.value))) await action("state");
+    await refreshMicrophones();
+  } finally {
+    picker.disabled = false;
+  }
 };
 navigator.mediaDevices?.addEventListener("devicechange", () => {
   if (!$("voice").hidden) refreshMicrophones();
@@ -507,7 +518,13 @@ document.querySelector("form").onsubmit = async (e) => {
     $("prompt").value = "";
 };
 document.onkeydown = (e) => {
-  if (e.key === "Escape" && !dialog.open) action("stop");
+  if (
+    e.key === "Escape" &&
+    !dialog.open &&
+    !e.isComposing &&
+    !["INPUT", "TEXTAREA", "SELECT"].includes(e.target?.tagName)
+  )
+    action("stop");
 };
 const studioAction = (op, data = {}) => action("studio", { op, ...data });
 function jobHint() {
@@ -651,9 +668,14 @@ function paintTasks(data) {
       el.dataset.job = job.id;
       list.insertBefore(el, list.children[i] || null);
     }
-    const key = [job.status, job.checked, job.document?.name, job.email].join(
-      "/",
-    );
+    const key = [
+      job.status,
+      job.checked,
+      job.text,
+      job.items.length,
+      job.document?.name,
+      job.email,
+    ].join("/");
     if (el.dataset.key !== key) {
       renderJob(el, job);
       el.dataset.key = key;

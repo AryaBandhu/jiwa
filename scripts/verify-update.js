@@ -8,6 +8,7 @@ const { verifyManifest } = require("../app/updates");
 const { version } = require("../package.json");
 const [, , platform, arch] = process.argv;
 assert.ok(["win32", "darwin"].includes(platform));
+assert.ok(["x64", "arm64"].includes(arch));
 const mac = platform === "darwin";
 const file =
   "Jiwa-" +

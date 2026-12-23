@@ -101,6 +101,9 @@ function windowsBackend(self) {
   const iconic = user.func("int IsIconic(void *)");
   const text = user.func("int GetWindowTextW(void *, void *, int)");
   const className = user.func("int GetClassNameW(void *, void *, int)");
+  const childWindow = user.func(
+    "void *FindWindowExW(void *, void *, const char16_t *, const char16_t *)",
+  );
   const show = user.func("int ShowWindowAsync(void *, int)");
   const raise = user.func("int SetForegroundWindow(void *)");
   const switchTo = user.func("void SwitchToThisWindow(void *, int)");
@@ -145,15 +148,17 @@ function windowsBackend(self) {
       const app = process?.id.toLowerCase() || "";
       if (!app || self.includes(app)) continue;
       handles.set(id, h);
+      const isFrame = app === "applicationframehost.exe";
+      const child = isFrame
+        ? childWindow(h, null, "Windows.UI.Core.CoreWindow", null)
+        : null;
       found.push({
         id,
         app,
-        identity:
-          app === "applicationframehost.exe" ? identify(h, true) : process,
-        name:
-          app === "applicationframehost.exe"
-            ? title
-            : process.name.replace(/^./, (c) => c.toUpperCase()),
+        identity: isFrame ? (child ? identify(child, true) : process) : process,
+        name: isFrame
+          ? title
+          : process.name.replace(/^./, (c) => c.toUpperCase()),
         title,
         minimized: !!iconic(h),
       });

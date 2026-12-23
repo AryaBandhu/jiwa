@@ -52,9 +52,18 @@ class Sky {
     this.canvas = canvas;
     this.height = this.target = 0;
     this.still = matchMedia("(prefers-reduced-motion: reduce)");
-    this.clouds = [puff(5), puff(23), puff(61), puff(90, true)];
+    this.clouds = null;
     this.last = 0;
-    document.addEventListener("visibilitychange", () => this.run());
+    this._onVisibility = () => this.run();
+    this._onPageHide = () => this.stop();
+    document.addEventListener("visibilitychange", this._onVisibility);
+    window.addEventListener("pagehide", this._onPageHide, { once: true });
+  }
+  stop() {
+    cancelAnimationFrame(this.frame);
+    this.frame = null;
+    document.removeEventListener("visibilitychange", this._onVisibility);
+    window.removeEventListener("pagehide", this._onPageHide);
   }
   climb(to) {
     this.from = this.height;
@@ -64,9 +73,11 @@ class Sky {
   }
   run() {
     if (this.frame || document.hidden) return;
+    if (getComputedStyle(this.canvas).opacity === "0") return;
     const step = (time) => {
       this.frame = null;
-      if (document.hidden) return;
+      if (document.hidden || getComputedStyle(this.canvas).opacity === "0")
+        return;
       // 30 frames a second is enough for mist and stars.
       if (time - this.last > 30) {
         this.last = time;
@@ -76,8 +87,13 @@ class Sky {
         const ease = 1 - (1 - t) ** 3;
         this.height =
           (this.from ?? 0) + (this.target - (this.from ?? 0)) * ease;
+        const done =
+          this.still.matches ||
+          t >= 1 ||
+          Math.abs(this.height - this.target) < 0.001;
+        if (done) this.height = this.target;
         this.draw(this.still.matches ? 52000 : time);
-        if (this.still.matches) return;
+        if (done) return;
       }
       this.frame = requestAnimationFrame(step);
     };
@@ -85,11 +101,13 @@ class Sky {
   }
   draw(time) {
     const { canvas, height: up } = this;
+    this.clouds ??= [puff(5), puff(23), puff(61), puff(90, true)];
     const ratio = Math.min(2, devicePixelRatio) || 1;
     const width = Math.round(720 * ratio);
-    if (canvas.width !== width) {
+    const height = Math.round(596 * ratio);
+    if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
-      canvas.height = Math.round(596 * ratio);
+      canvas.height = height;
     }
     const c = canvas.getContext("2d");
     const half = up < 0.5 ? 0 : 1;

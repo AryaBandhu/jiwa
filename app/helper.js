@@ -20,17 +20,19 @@ sky.on((name, state) => {
   input.className = state.input === "ready" ? "now" : "";
   screen.className = state.screen === "ready" ? "now" : "";
 });
-sky.invoke("setup", "helperKind").then(async (now) => {
-  kind = now;
-  const prefs = await sky.invoke("settings");
-  setPlatform(prefs.platform);
-  setUiLanguage(prefs.locale);
-  $("title").textContent = tr("Drag Opensky into the list");
-  $("text").textContent = tr(
-    kind === "ctl"
-      ? "This turns on “Click and type”. Your Mac may ask for Touch ID."
-      : "This turns on “See your screen”. If your Mac offers “Quit & Reopen”, choose it.",
-  );
-  $("later").textContent = tr("Not now");
-  $("tile").setAttribute("aria-label", tr("Add Opensky to the list"));
-});
+sky.invoke("setup", "helperKind")
+  .then(async (now) => {
+    kind = now;
+    const prefs = await sky.invoke("settings");
+    setPlatform(prefs.platform);
+    setUiLanguage(prefs.locale);
+    $("title").textContent = tr("Drag Opensky into the list");
+    $("text").textContent = tr(
+      kind === "ctl"
+        ? "This turns on “Click and type”. Your Mac may ask for Touch ID."
+        : "This turns on “See your screen”. If your Mac offers “Quit & Reopen”, choose it.",
+    );
+    $("later").textContent = tr("Not now");
+    $("tile").setAttribute("aria-label", tr("Add Opensky to the list"));
+  })
+  .catch(() => {});

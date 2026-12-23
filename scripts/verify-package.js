@@ -18,12 +18,30 @@ module.exports = async ({
           "Resources",
         )
       : join(appOutDir, "resources");
+  const pkgBuild = require("../package.json").build;
+  const platKey =
+    electronPlatformName === "darwin"
+      ? "mac"
+      : electronPlatformName === "win32"
+        ? "win"
+        : electronPlatformName;
+  const external =
+    electronPlatformName === "linux"
+      ? ["assets/icon.png", "packaging/omarchy/opensky.lua"].filter((file) =>
+          existsSync(join(packager.projectDir, file)),
+        )
+      : [];
+  const extraResources = [
+    ...(packager.config?.extraResources || pkgBuild.extraResources || []),
+    ...(packager.config?.[platKey]?.extraResources ||
+      pkgBuild[platKey]?.extraResources ||
+      []),
+  ];
   const entries = verifySources(
     join(root, "app.asar"),
     packager.projectDir,
-    electronPlatformName === "linux"
-      ? ["assets/icon.png", "packaging/omarchy/opensky.lua"]
-      : [],
+    external,
+    extraResources,
   );
   const packaged = JSON.parse(
     require("@electron/asar").extractFile(
@@ -82,6 +100,17 @@ module.exports = async ({
         "The GNOME desktop portal helper must be available to Python.",
       );
     return;
+  }
+  if (electronPlatformName === "win32") {
+    for (const unpacked of [
+      "wake.json",
+      "wake.ps1",
+      "dictate.ps1",
+      "speak.ps1",
+    ]) {
+      if (!existsSync(join(root, "app.asar.unpacked", "app", unpacked)))
+        throw Error("Missing unpacked Windows helper file: app/" + unpacked);
+    }
   }
   // Jiwa ships without the bundled whisper and llama servers: voice goes
   // straight to the live AI, and Windows speech handles Hey Jiwa.

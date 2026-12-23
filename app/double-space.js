@@ -74,7 +74,7 @@ class DoubleTap {
 function watchDoubleSpace(
   read,
   onDouble,
-  { every = 15, now = () => performance.now(), onSingle } = {},
+  { every = 30, now = () => performance.now(), onSingle } = {},
 ) {
   const taps = new DoubleTap();
   const id = setInterval(() => {
@@ -88,6 +88,7 @@ function watchDoubleSpace(
     if (tap === "double") onDouble();
     else if (tap === "single") onSingle?.();
   }, every);
+  id.unref?.();
   return () => clearInterval(id);
 }
 

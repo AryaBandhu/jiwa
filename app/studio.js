@@ -189,10 +189,28 @@ class Studio {
         const value = JSON.parse(
           storage.decryptString(fs.readFileSync(this.file)),
         );
+        const validTextItem = (x) =>
+          x &&
+          typeof x === "object" &&
+          typeof x.name === "string" &&
+          typeof x.text === "string";
+        const validJob = (j) =>
+          j &&
+          typeof j === "object" &&
+          typeof j.id === "string" &&
+          typeof j.type === "string" &&
+          typeof j.text === "string" &&
+          Number.isFinite(j.at) &&
+          typeof j.status === "string";
         if (
-          !["facts", "routines", "jobs"].every((key) =>
-            Array.isArray(value[key]),
-          )
+          !value ||
+          typeof value !== "object" ||
+          !Array.isArray(value.facts) ||
+          !value.facts.every(validTextItem) ||
+          !Array.isArray(value.routines) ||
+          !value.routines.every(validTextItem) ||
+          !Array.isArray(value.jobs) ||
+          !value.jobs.every(validJob)
         )
           throw Error();
         this.data = value;
@@ -215,14 +233,33 @@ class Studio {
   }
   flush() {
     if (!this.persist) return;
+    const temp = `${this.file}.${process.pid}.${randomUUID()}.tmp`;
+    let fd;
+    let created = false;
+    let renamed = false;
     try {
-      const temp = this.file + ".tmp";
       const bytes = this.storage.encryptString(JSON.stringify(this.data));
-      fs.writeFileSync(temp, bytes, { mode: 0o600 });
+      fd = fs.openSync(temp, "wx", 0o600);
+      created = true;
+      fs.writeFileSync(fd, bytes);
+      fs.closeSync(fd);
+      fd = undefined;
       fs.renameSync(temp, this.file);
+      renamed = true;
     } catch {
       this.storageError = true;
       this.persist = false;
+    } finally {
+      if (fd !== undefined) {
+        try {
+          fs.closeSync(fd);
+        } catch {}
+      }
+      if (created && !renamed) {
+        try {
+          fs.rmSync(temp, { force: true });
+        } catch {}
+      }
     }
   }
   update() {
@@ -239,19 +276,23 @@ class Studio {
   }
   parse(raw) {
     const task = intent(raw, this.data.routines);
+    if (!task) return;
+    const stripped = raw
+      .trim()
+      .replace(/^(?:(?:hey jiwa|jiwa|please|bhai|ab)[, ]+)+/i, "");
     if (
-      task?.op === "remember" &&
-      /^actually\b/i.test(raw.trim()) &&
+      task.op === "remember" &&
+      /^actually\b/i.test(stripped) &&
       !this.data.facts.some((f) => f.name === task.name.toLowerCase())
     )
       return;
     if (
-      task?.op === "recall" &&
+      task.op === "recall" &&
       !this.data.facts.some((f) => f.name === task.name.toLowerCase()) &&
-      !/^recall my /i.test(raw)
+      !/^recall my /i.test(stripped)
     )
       return;
-    if (task) return { kind: "studio", ...task };
+    return { kind: "studio", ...task };
   }
   prefer(t, text) {
     if (
@@ -329,19 +370,23 @@ class Studio {
     }
   }
   tick() {
+    let changed = false;
+    const due = [];
     for (const j of this.data.jobs) {
       if (j.status !== "scheduled" || j.at > this.now()) continue;
       if (this.now() - j.at > 60000) {
         j.status = "missed";
-        this.update();
+        changed = true;
         continue;
       }
       if (j.type === "remind") {
         j.status = "due";
-        this.update();
-        this.announce(j.text);
+        changed = true;
+        due.push(j.text);
       } else if (this.active.size < 3) this.start(j);
     }
+    if (changed) this.update();
+    for (const text of due) this.announce(text);
   }
   start(job) {
     if (this.active.size >= 3)

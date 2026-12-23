@@ -128,13 +128,15 @@ class PackagedServer {
       AbortSignal.timeout(this.timeout),
     ]);
     const options = { redirect: "error", signal };
+    let wait = 50;
     for (;;) {
       const res = await this.request(url + "/health", options).catch(() => {});
       signal.throwIfAborted();
       if (res?.ok && (await res.json().catch(() => {}))?.status === "ok") break;
-      await delay(50, undefined, { signal }).catch(() =>
+      await delay(wait, undefined, { signal }).catch(() =>
         signal.throwIfAborted(),
       );
+      wait = Math.min(wait * 2, 250);
     }
     await this.warm(url, options);
   }

@@ -1,5 +1,7 @@
 // Bind once. No shell or helper process on the input path.
-const ffi = require("koffi");
+const mac = process.platform === "darwin";
+const win = process.platform === "win32";
+const ffi = mac || win ? require("koffi") : null;
 const {
   filterIdleKeyState,
   windowsTyping,
@@ -8,7 +10,6 @@ const {
 } = require("./input-guard");
 const { normalizeShortcut } = require("./commands");
 const { windowsSpaceKey } = require("./double-space");
-const mac = process.platform === "darwin";
 const keys = {
   enter: [36, 13],
   tab: [48, 9],
@@ -112,14 +113,22 @@ function quartz() {
       emit(e);
     },
     type(value) {
-      for (const chunk of value.match(/.{1,12}/gsu) || []) {
+      let chunk = "";
+      const flush = () => {
+        if (!chunk) return;
         for (const down of [true, false]) {
           const e = keyboard(null, 0, down);
           flags(e, 0);
           unicode(e, chunk.length, Buffer.from(chunk, "utf16le"));
           emit(e);
         }
+        chunk = "";
+      };
+      for (const ch of value) {
+        if (chunk.length + ch.length > 16) flush();
+        chunk += ch;
       }
+      flush();
     },
   };
 }
@@ -203,18 +212,23 @@ function windows() {
     () => (lastInput(info) ? (tick() - info.readUInt32LE(4)) >>> 0 : 0),
     () => (lastInput(info) ? info.readUInt32LE(4) : null),
   );
-  // Page Up through the arrows and Delete share scan codes with the keypad.
-  // Without the extended flag, Num Lock makes Windows release Shift around them.
-  const extended = new Set([33, 34, 35, 36, 37, 38, 39, 40, 46]);
+  // Page Up through the arrows, Insert, Delete, Win, RCtrl and RAlt need the
+  // extended flag. Without it, Num Lock makes Windows release Shift around navigation keys.
+  const extended = new Set([
+    33, 34, 35, 36, 37, 38, 39, 40, 45, 46, 91, 92, 163, 165,
+  ]);
+  const inputSize = process.arch === "ia32" ? 28 : 40;
+  const kiOffset = process.arch === "ia32" ? 4 : 8;
   function key(code, down, unicode = false) {
-    const b = Buffer.alloc(40);
+    const b = Buffer.alloc(inputSize);
     b.writeUInt32LE(1);
-    b.writeUInt16LE(code, unicode ? 10 : 8);
+    b.writeUInt16LE(code, kiOffset + (unicode ? 2 : 0));
     b.writeUInt32LE(
       (unicode ? 4 : extended.has(code) ? 1 : 0) | (down ? 0 : 2),
-      12,
+      kiOffset + 4,
     );
-    if (!send(1, b, 40)) throw Error("Windows blocked input to this window.");
+    if (!send(1, b, inputSize))
+      throw Error("Windows blocked input to this window.");
   }
   return {
     active,
@@ -252,7 +266,23 @@ function windows() {
     },
   };
 }
-const driver = mac ? quartz() : windows();
+function unsupportedDriver() {
+  const fail = () => {
+    throw Error("Native input is unavailable on this platform.");
+  };
+  return {
+    typing: () => false,
+    pressing: () => false,
+    spaceKey: () => ({ pressed: false, count: 0, modifiers: false }),
+    enterHeld: () => false,
+    move: fail,
+    click: fail,
+    scroll: fail,
+    key: fail,
+    type: fail,
+  };
+}
+const driver = mac ? quartz() : win ? windows() : unsupportedDriver();
 driver.press = (value) => {
   const chord = normalizeShortcut(value).split("+");
   const modifiers = {
