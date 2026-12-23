@@ -20,8 +20,8 @@ Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 
 ## Download
 
-[![Download Jiwa for Windows](https://img.shields.io/badge/Download-Windows-125bcb?style=for-the-badge)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Setup.exe)
-[![Download Jiwa for Mac](https://img.shields.io/badge/Download-Mac%20%C2%B7%20Apple%20silicon-282d40?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Mac-AppleSilicon.dmg)
+[![Download Jiwa for Windows](https://img.shields.io/badge/Download-Windows-125bcb?style=for-the-badge)](https://github.com/KaranAgarwal10/jiwa/releases/latest/download/Jiwa-Windows-Setup.exe)
+[![Download Jiwa for Mac](https://img.shields.io/badge/Download-Mac%20%C2%B7%20Apple%20silicon-282d40?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/KaranAgarwal10/jiwa/releases/latest/download/Jiwa-Mac-AppleSilicon.dmg)
 
 [Releases · KaranAgarwal10/jiwa](https://github.com/KaranAgarwal10/jiwa/releases)
 
@@ -87,7 +87,7 @@ On Mac, use the microphone or type on [Home](media/dashboard-dark.png). [More sc
 You need [Node.js 22.13+](https://nodejs.org/) and Git.
 
 ```bash
-git clone https://github.com/AryaBandhu/jiwa.git
+git clone https://github.com/KaranAgarwal10/jiwa.git
 cd jiwa
 npm ci
 npm start                    # run Jiwa in development
@@ -95,11 +95,11 @@ npm test                     # run the tests
 npx electron-builder --win   # build the Windows installer into dist/
 ```
 
-See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.4` starts the [Windows and Mac release workflow](https://github.com/AryaBandhu/jiwa/blob/main/.github/workflows/release.yml).
+See [Testing Jiwa](https://github.com/KaranAgarwal10/jiwa/blob/main/TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.4` starts the [Windows and Mac release workflow](https://github.com/KaranAgarwal10/jiwa/blob/main/.github/workflows/release.yml).
 
 <div align="center">
 
-[![Download latest release](https://img.shields.io/badge/Download%20Jiwa-Latest%20release-19786c?style=for-the-badge)](https://github.com/AryaBandhu/jiwa/releases/latest)
+[![Download latest release](https://img.shields.io/badge/Download%20Jiwa-Latest%20release-19786c?style=for-the-badge)](https://github.com/KaranAgarwal10/jiwa/releases/latest)
 
 </div>
 
@@ -117,6 +117,6 @@ See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for 
 
 Follow us on Instagram: [**@aru_code**](https://www.instagram.com/aru_code/) · [**@yashudeveloper**](https://www.instagram.com/yashudeveloper/)
 
-<sub>Released under the [MIT License](https://github.com/AryaBandhu/jiwa/blob/main/LICENSE).</sub>
+<sub>Released under the [MIT License](https://github.com/KaranAgarwal10/jiwa/blob/main/LICENSE).</sub>
 
 </div>
