@@ -103,12 +103,6 @@ See [Testing Jiwa](https://github.com/KaranAgarwal10/jiwa/blob/main/TESTING.md) 
 
 </div>
 
-## About Me
-
-**Karan Agarwal** — Maintained and released Jiwa v0.9.4 on this fork.
-
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-Karan%20Agarwal-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/karan-agarwal-ai/) · [linkedin.com/in/karan-agarwal-ai](https://www.linkedin.com/in/karan-agarwal-ai/)
-
 ---
 
 <div align="center">
@@ -116,6 +110,8 @@ See [Testing Jiwa](https://github.com/KaranAgarwal10/jiwa/blob/main/TESTING.md) 
 ### Made with ❤️ by **Aryabandhu** & **Yashu Developer**
 
 Follow us on Instagram: [**@aru_code**](https://www.instagram.com/aru_code/) · [**@yashudeveloper**](https://www.instagram.com/yashudeveloper/)
+
+**About Me:** Maintained & released (v0.9.4) by **Karan Agarwal** · [**LinkedIn**](https://www.linkedin.com/in/karan-agarwal-ai/)
 
 <sub>Released under the [MIT License](https://github.com/KaranAgarwal10/jiwa/blob/main/LICENSE).</sub>
 
