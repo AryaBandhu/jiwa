@@ -115,8 +115,9 @@ Maintainer of this fork of **Jiwa** — focused on making voice-controlled deskt
 
 For **v0.9.4**, I shipped fixes across IPC security, atomic persistence, memory and CPU performance, voice/AI provider handling, cross-platform controls, and release packaging.
 
-Always happy to connect, collaborate, or hear feedback on Jiwa — feel free to reach out on LinkedIn or open an issue on GitHub.
+If you find this repository helpful, please consider [**starring the repository**](https://github.com/KaranAgarwal10/jiwa), **following me on [GitHub](https://github.com/KaranAgarwal10)**, and **following me on [LinkedIn](https://www.linkedin.com/in/karan-agarwal-ai/)**. Always happy to collaborate or hear your feedback!
 
+[![Star on GitHub](https://img.shields.io/badge/Star%20this%20repo-19786c?style=for-the-badge&logo=github&logoColor=white)](https://github.com/KaranAgarwal10/jiwa)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-Karan%20Agarwal-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/karan-agarwal-ai/)
 [![GitHub](https://img.shields.io/badge/GitHub-KaranAgarwal10-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/KaranAgarwal10)
 
