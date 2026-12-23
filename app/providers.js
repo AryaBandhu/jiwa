@@ -222,8 +222,10 @@ function saveConfig(config, prefs, storage, env = process.env) {
       )
         throw Error("Choose OpenRouter for this key.");
       if (
-        ["deepseek", "trustedrouter", "aimlapi"].includes(id) &&
-        key.startsWith("sk-proj-")
+        (["deepseek", "trustedrouter"].includes(id) &&
+          key.startsWith("sk-proj-")) ||
+        // Every OpenAI key that ai.js recognizes, so none reaches AI/ML API.
+        (id === "aimlapi" && /^sk-(?:proj|svcacct|admin)-/.test(key))
       )
         throw Error("Choose OpenAI for this key.");
       if (slot === "routerSecret" && !key.startsWith("sk-or-"))

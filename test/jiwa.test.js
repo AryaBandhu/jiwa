@@ -148,3 +148,15 @@ test("a chained command splits once, after a command of its own", () => {
   assert.equal(followUp.exec("uske baad YouTube kholo")[1], "YouTube kholo");
   assert.equal(followUp.exec("phirki"), null);
 });
+
+test("Windows dictation runs only on Windows, and Mac voice goes to the bar", () => {
+  const { dictationFor } = require("../app/jiwa-commands");
+  assert.equal(dictationFor("dictate", false, "win32"), "windows");
+  assert.equal(dictationFor("voice", false, "win32"), "windows");
+  assert.equal(dictationFor("voice", true, "win32"), "");
+  // No PowerShell on a Mac. Voice uses the bar, and dictation says why not.
+  assert.equal(dictationFor("voice", false, "darwin"), "");
+  assert.equal(dictationFor("voice", true, "darwin"), "");
+  assert.equal(dictationFor("dictate", false, "darwin"), "unavailable");
+  assert.equal(dictationFor("send", false, "win32"), "");
+});

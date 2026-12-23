@@ -80,10 +80,15 @@ const korean = {
     "{computer}에 암호화되어 저장됩니다. 키를 발급한 서비스로만 전송됩니다.",
   "A few services use keys like this. Which one is yours from?":
     "이런 형식의 키를 쓰는 서비스가 여러 곳 있습니다. 어디에서 발급받으셨나요?",
-  "Opensky doesn’t recognize this key. It works with keys from":
-    "Opensky에서 인식할 수 없는 키입니다. 다음 서비스의 키를 지원합니다",
-  "Works with keys from these. Choose one to get a key.":
-    "다음 서비스의 키를 지원합니다. 선택하면 키를 발급받을 수 있습니다.",
+  "Opensky doesn’t recognize this key. Choose the service it’s from.":
+    "Opensky에서 인식할 수 없는 키입니다. 키를 발급한 서비스를 선택하세요.",
+  "Works with keys from these. Choose yours, then paste its key.":
+    "다음 서비스의 키를 지원합니다. 서비스를 선택한 뒤 키를 붙여넣으세요.",
+  "Get a key from {service}": "{service}에서 키 발급받기",
+  "Voice is turned into text by Whisper on {computer}, then only the text goes to {service}. If Whisper can’t start, you can still type.":
+    "음성은 {computer}의 Whisper가 텍스트로 바꾸고, 텍스트만 {service}(으)로 전송됩니다. Whisper를 시작할 수 없어도 입력할 수 있습니다.",
+  "Voice needs whisper-server running on {computer}, because this version doesn’t include Whisper. Until then, you can type your requests.":
+    "이 버전에는 Whisper가 포함되어 있지 않아 음성을 쓰려면 {computer}에서 whisper-server를 실행해야 합니다. 그때까지는 요청을 입력할 수 있습니다.",
   "Paste your API key": "API 키를 붙여넣으세요",
   "Opensky works out who it’s from and suggests a model. You’ll find more in Settings.":
     "Opensky가 발급처를 확인하고 모델을 추천합니다. 설정에서 더 많은 모델을 볼 수 있습니다.",
@@ -812,10 +817,15 @@ const simplifiedChinese = {
     "在{computer}上加密保存。只会发送给它所属的服务。",
   "A few services use keys like this. Which one is yours from?":
     "有几个服务使用这种密钥。你的来自哪一个？",
-  "Opensky doesn’t recognize this key. It works with keys from":
-    "Opensky 无法识别这个密钥。它支持以下服务的密钥",
-  "Works with keys from these. Choose one to get a key.":
-    "支持以下服务的密钥。选择一个即可获取密钥。",
+  "Opensky doesn’t recognize this key. Choose the service it’s from.":
+    "Opensky 无法识别这个密钥。请选择它所属的服务。",
+  "Works with keys from these. Choose yours, then paste its key.":
+    "支持以下服务的密钥。选择你的服务，然后粘贴它的密钥。",
+  "Get a key from {service}": "从 {service} 获取密钥",
+  "Voice is turned into text by Whisper on {computer}, then only the text goes to {service}. If Whisper can’t start, you can still type.":
+    "语音由 {computer}上的 Whisper 转成文字，只有文字会发送到 {service}。如果 Whisper 无法启动，你仍然可以输入。",
+  "Voice needs whisper-server running on {computer}, because this version doesn’t include Whisper. Until then, you can type your requests.":
+    "此版本不包含 Whisper，因此使用语音需要在{computer}上运行 whisper-server。在此之前，你可以输入请求。",
   "Paste your API key": "粘贴你的 API 密钥",
   "Opensky works out who it’s from and suggests a model. You’ll find more in Settings.":
     "Opensky 会识别它的来源并推荐模型。设置中还有更多选择。",
@@ -1574,10 +1584,15 @@ const traditionalChinese = {
     "在{computer}上加密儲存。只會傳送給它所屬的服務。",
   "A few services use keys like this. Which one is yours from?":
     "有幾個服務使用這種金鑰。你的來自哪一個？",
-  "Opensky doesn’t recognize this key. It works with keys from":
-    "Opensky 無法辨識這個金鑰。它支援以下服務的金鑰",
-  "Works with keys from these. Choose one to get a key.":
-    "支援以下服務的金鑰。選擇一個即可取得金鑰。",
+  "Opensky doesn’t recognize this key. Choose the service it’s from.":
+    "Opensky 無法辨識這個金鑰。請選擇它所屬的服務。",
+  "Works with keys from these. Choose yours, then paste its key.":
+    "支援以下服務的金鑰。選擇你的服務，然後貼上它的金鑰。",
+  "Get a key from {service}": "從 {service} 取得金鑰",
+  "Voice is turned into text by Whisper on {computer}, then only the text goes to {service}. If Whisper can’t start, you can still type.":
+    "語音由{computer}上的 Whisper 轉成文字，只有文字會傳送到 {service}。如果 Whisper 無法啟動，你仍然可以輸入。",
+  "Voice needs whisper-server running on {computer}, because this version doesn’t include Whisper. Until then, you can type your requests.":
+    "此版本不含 Whisper，因此使用語音需要在{computer}上執行 whisper-server。在此之前，你可以輸入請求。",
   "Paste your API key": "貼上你的 API 金鑰",
   "Opensky works out who it’s from and suggests a model. You’ll find more in Settings.":
     "Opensky 會辨識它的來源並建議模型。設定中還有更多選擇。",

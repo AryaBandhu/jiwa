@@ -9,6 +9,7 @@ const {
   search,
   splitCommand,
   followUp,
+  dictationFor,
 } = require("./jiwa-commands");
 function chrome() {
   for (const key of ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]) {
@@ -405,6 +406,14 @@ function start(adapter) {
     notify("stop", "Session stopped");
   }
   function dictate(prefix = "") {
+    // Windows speech runs through PowerShell, which a Mac doesn't have.
+    if (!windows) {
+      notify(
+        "error",
+        "Windows dictation isn’t available here. Use the mic in the bar, or type your request.",
+      );
+      return;
+    }
     const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH } =
       process.env;
     const p = (dictation = spawn(
@@ -691,7 +700,8 @@ function start(adapter) {
         speaker.kill();
         speaker = null;
       }
-      if (op === "dictate" || !adapter.state().direct) {
+      // On a Mac, dictate() only says that Windows dictation isn't there.
+      if (dictationFor(op, adapter.state().direct)) {
         dictate();
         return;
       }

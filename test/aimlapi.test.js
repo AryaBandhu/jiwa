@@ -8,6 +8,7 @@ const {
   saveConfig,
 } = require("../app/providers");
 const ai = require("../app/ai");
+const { checkKey } = require("../app/connections");
 
 const base = "https://api.aimlapi.com/v1";
 const model = defaults.aimlapi;
@@ -158,4 +159,93 @@ test("an AI/ML API screen request streams to api.aimlapi.com only, without follo
   assert.equal(typeof client.speech.recognize, "function");
   await client.ask("What is on my screen?");
   assert.deepEqual(replies, ["A browser window"]);
+});
+
+const keyStorage = {
+  isEncryptionAvailable: () => true,
+  encryptString: (s) => Buffer.from(s),
+  decryptString: (b) => b.toString(),
+};
+// The order of the connect handler: check the form, then ask the service, and
+// write only after both pass.
+async function connectAimlapi(before, key, request) {
+  const next = saveConfig(
+    before,
+    { provider: "aimlapi", model, preferences: "", key },
+    keyStorage,
+    {},
+  );
+  await checkKey(
+    "aimlapi",
+    model,
+    readKey("aimlapi", next, keyStorage, {}),
+    request,
+  );
+  return next;
+}
+const existing = () => ({
+  provider: "trustedrouter",
+  model: "anthropic/claude-haiku-5.5",
+  trustedRouterSecret: Buffer.from("sk-tr-v1-example").toString("base64"),
+});
+
+for (const status of [400, 403, 422])
+  test(`an AI/ML API key check answered with ${status} is refused and keeps the connection`, async () => {
+    const before = existing();
+    const saved = structuredClone(before);
+    let calls = 0;
+    await assert.rejects(
+      connectAimlapi(before, "synthetic-aimlapi", async (url, init) => {
+        calls++;
+        assert.equal(new URL(url).host, "api.aimlapi.com");
+        assert.equal(init.headers.Authorization, "Bearer synthetic-aimlapi");
+        return Response.json({ error: "synthetic-aimlapi" }, { status });
+      }),
+      (error) =>
+        !!error.text &&
+        error.message.startsWith("AI/ML API") &&
+        !error.message.includes("synthetic-aimlapi"),
+    );
+    assert.equal(calls, 1);
+    assert.deepEqual(before, saved);
+    assert.equal(readKey("aimlapi", before, keyStorage, {}), "");
+  });
+
+test("an AI/ML API key check passes only with a 2xx answer", async () => {
+  for (const status of [200, 204])
+    await checkKey(
+      "aimlapi",
+      model,
+      "synthetic-aimlapi",
+      async () => new Response(null, { status }),
+    );
+  for (const status of [301, 405, 409, 418])
+    await assert.rejects(
+      checkKey(
+        "aimlapi",
+        model,
+        "synthetic-aimlapi",
+        async () => new Response(null, { status }),
+      ),
+      /AI\/ML API/,
+    );
+});
+
+test("OpenAI service-account and admin keys never reach the AI/ML API probe", async () => {
+  for (const key of [
+    "sk-svcacct-example",
+    "sk-admin-example",
+    "sk-proj-example",
+  ]) {
+    assert.equal(ai.recognize(key).service, "OpenAI");
+    let probed = 0;
+    await assert.rejects(
+      connectAimlapi(existing(), key, async () => {
+        probed++;
+        return new Response(null, { status: 200 });
+      }),
+      /Choose OpenAI for this key/,
+    );
+    assert.equal(probed, 0, key);
+  }
 });
