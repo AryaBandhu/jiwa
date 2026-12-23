@@ -48,12 +48,6 @@ Read the full changelog in the [v0.9.4 release notes](releases/v0.9.4.md).
 
 **Ctrl + Space** toggles the floating bar. **Esc** stops the current task. [More commands](releases/v0.9.2.md)
 
-## GitHub stars
-
-<div align="center">
-  <a href="https://github.com/AryaBandhu/jiwa/stargazers"><img src="media/jiwa-stars.svg" width="840" alt="Jiwa reached 307 GitHub stars between 17 and 20 December 2026" /></a>
-</div>
-
 ## Set up Jiwa
 
 | 1 · Connect a model | 2 · Enable voice on Windows |
