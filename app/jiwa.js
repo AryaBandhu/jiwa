@@ -75,6 +75,18 @@ function start(adapter) {
   try {
     sound = fs.readFileSync(soundPath, "utf8") !== "off";
   } catch {}
+  const wakePath = path.join(app.getPath("userData"), "jiwa-wake.txt");
+  let savedWake = "off";
+  try {
+    const w = fs.readFileSync(wakePath, "utf8").trim();
+    if (w === "local" || w === "live") savedWake = w;
+  } catch {}
+  const saveWake = (mode) => {
+    savedWake = mode === "local" || mode === "live" ? mode : "off";
+    try {
+      fs.writeFileSync(wakePath, savedWake);
+    } catch {}
+  };
   let listener,
     wakeState = "off",
     // "live" or "local" while the person wants Hey Jiwa. An AI voice session
@@ -665,6 +677,7 @@ function start(adapter) {
     }
     if (op === "wake") {
       if (listener) {
+        saveWake("off");
         halt();
         return;
       }
@@ -675,6 +688,7 @@ function start(adapter) {
         speaker.kill();
         speaker = null;
       }
+      saveWake(cloud ? "live" : "local");
       enableWake(cloud);
       return;
     }
@@ -735,6 +749,12 @@ function start(adapter) {
     // At login keep the real dashboard available without taking focus.
     else if (windows && !adapter.trayOnly) w.minimize();
     notify("ready", "Windows controller ready");
+    if (
+      windows &&
+      (savedWake === "local" || (savedWake === "live" && adapter.state().direct))
+    ) {
+      enableWake(savedWake === "live");
+    }
   });
   w.loadFile(path.join(__dirname, "jiwa.html"));
   const occupied = () =>
