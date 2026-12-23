@@ -6,7 +6,7 @@
 
 Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 
-[![Jiwa v0.9.3 release notes](https://img.shields.io/badge/release-v0.9.3-5365bc?style=flat-square)](releases/v0.9.3.md)
+[![Jiwa v0.9.4 release notes](https://img.shields.io/badge/release-v0.9.4-5365bc?style=flat-square)](releases/v0.9.4.md)
 [![Release downloads](https://img.shields.io/github/downloads/AryaBandhu/jiwa/total?style=flat-square&color=245bb7)](https://github.com/AryaBandhu/jiwa/releases)
 [![GitHub stars](https://img.shields.io/github/stars/AryaBandhu/jiwa?style=flat-square&color=19786c)](https://github.com/AryaBandhu/jiwa/stargazers)
 [![Windows and macOS](https://img.shields.io/badge/OS-Windows%20%2B%20macOS-0e7490?style=flat-square)](#download)
@@ -23,11 +23,22 @@ Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 [![Download Jiwa for Windows](https://img.shields.io/badge/Download-Windows-125bcb?style=for-the-badge)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Setup.exe)
 [![Download Jiwa for Mac](https://img.shields.io/badge/Download-Mac%20%C2%B7%20Apple%20silicon-282d40?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Mac-AppleSilicon.dmg)
 
-[Windows portable ZIP](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Portable.zip) · [All releases](https://github.com/AryaBandhu/jiwa/releases) · [Installation & permissions](docs/guide.md#first-launch)
+[Releases · KaranAgarwal10/jiwa](https://github.com/KaranAgarwal10/jiwa/releases)
 
 <sub>Latest published build · Windows 10/11 x64 (unsigned) · Apple silicon Mac (not notarized)</sub>
 
-## What you can do in v0.9.3
+## What's new in v0.9.4
+
+Stability, security, performance, and cross-platform fixes across the desktop app, voice pipeline, UI, and release workflow.
+
+- **Security & reliability** — Hardened IPC sender/frame validation, switched preferences and encrypted history to atomic writes, fixed race/crash paths across window controls and approvals, and tightened provider key checks.
+- **Performance & memory** — Lowered idle CPU/GPU usage (skipped hidden canvas animations, cached styles and lookups), reduced image decode overhead, and fixed audio, timer, listener, and process leaks.
+- **Voice, AI & controls** — Improved Gemini/OpenRouter/Codex error handling and barge-in thresholds, added Hindi command synonyms and negation matching, and fixed Windows, Linux, and macOS native input and UI edge cases.
+- **CI & packaging** — Added lockfile verification, architecture checks, and unpacked-file validation to the release pipeline.
+
+Read the full changelog in the [v0.9.4 release notes](releases/v0.9.4.md).
+
+## What you can do in v0.9.4
 
 - **Browse** — “Naye tab mein YouTube kholo.” → “Aadha page neeche scroll karo.”
 - **Point and click** — “Review button par mouse le jao.” → “Right wala.” → “Ab ispe click karo.”
@@ -90,13 +101,19 @@ npm test                     # run the tests
 npx electron-builder --win   # build the Windows installer into dist/
 ```
 
-See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.3` starts the [Windows and Mac release workflow](https://github.com/AryaBandhu/jiwa/blob/main/.github/workflows/release.yml).
+See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.4` starts the [Windows and Mac release workflow](https://github.com/AryaBandhu/jiwa/blob/main/.github/workflows/release.yml).
 
 <div align="center">
 
 [![Download latest release](https://img.shields.io/badge/Download%20Jiwa-Latest%20release-19786c?style=for-the-badge)](https://github.com/AryaBandhu/jiwa/releases/latest)
 
 </div>
+
+## About Me
+
+**Karan Agarwal** — Maintained and released Jiwa v0.9.4 on this fork.
+
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Karan%20Agarwal-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/karan-agarwal-ai/) · [linkedin.com/in/karan-agarwal-ai](https://www.linkedin.com/in/karan-agarwal-ai/)
 
 ---
 
