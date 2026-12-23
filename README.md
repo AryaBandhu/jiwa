@@ -107,12 +107,21 @@ See [Testing Jiwa](https://github.com/KaranAgarwal10/jiwa/blob/main/TESTING.md) 
 
 <div align="center">
 
-### Made with ❤️ by **Aryabandhu** & **Yashu Developer**
+## About Me
 
-Follow us on Instagram: [**@aru_code**](https://www.instagram.com/aru_code/) · [**@yashudeveloper**](https://www.instagram.com/yashudeveloper/)
+**Karan Agarwal**
 
-**About Me:** Maintained & released (v0.9.4) by **Karan Agarwal** · [**LinkedIn**](https://www.linkedin.com/in/karan-agarwal-ai/)
+Maintainer of this fork of **Jiwa** — focused on making voice-controlled desktop automation faster, safer, and more reliable across Windows, macOS, and Linux.
 
-<sub>Released under the [MIT License](https://github.com/KaranAgarwal10/jiwa/blob/main/LICENSE).</sub>
+For **v0.9.4**, I shipped fixes across IPC security, atomic persistence, memory and CPU performance, voice/AI provider handling, cross-platform controls, and release packaging.
+
+Always happy to connect, collaborate, or hear feedback on Jiwa — feel free to reach out on LinkedIn or open an issue on GitHub.
+
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Karan%20Agarwal-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/karan-agarwal-ai/)
+[![GitHub](https://img.shields.io/badge/GitHub-KaranAgarwal10-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/KaranAgarwal10)
+
+<br />
+
+<sub>Originally created by **Aryabandhu** ([@aru_code](https://www.instagram.com/aru_code/)) & **Yashu Developer** ([@yashudeveloper](https://www.instagram.com/yashudeveloper/)) · Released under the [MIT License](https://github.com/KaranAgarwal10/jiwa/blob/main/LICENSE).</sub>
 
 </div>
