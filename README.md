@@ -107,9 +107,9 @@ See [Testing Jiwa](https://github.com/KaranAgarwal10/jiwa/blob/main/TESTING.md) 
 
 <div align="center">
 
-## About Me
+### About Me
 
-**Karan Agarwal**
+<h1>Karan Agarwal</h1>
 
 Maintainer of this fork of **Jiwa** — focused on making voice-controlled desktop automation faster, safer, and more reliable across Windows, macOS, and Linux.
 
