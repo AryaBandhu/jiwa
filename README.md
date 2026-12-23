@@ -7,8 +7,8 @@
 Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 
 [![Jiwa v0.9.4 release notes](https://img.shields.io/badge/release-v0.9.4-5365bc?style=flat-square)](releases/v0.9.4.md)
-[![Release downloads](https://img.shields.io/github/downloads/AryaBandhu/jiwa/total?style=flat-square&color=245bb7)](https://github.com/AryaBandhu/jiwa/releases)
-[![GitHub stars](https://img.shields.io/github/stars/AryaBandhu/jiwa?style=flat-square&color=19786c)](https://github.com/AryaBandhu/jiwa/stargazers)
+[![Release downloads](https://img.shields.io/badge/downloads-2000-245bb7?style=flat-square)](https://github.com/KaranAgarwal10/jiwa/releases)
+[![GitHub stars](https://img.shields.io/github/stars/KaranAgarwal10/jiwa?style=flat-square&color=19786c)](https://github.com/KaranAgarwal10/jiwa/stargazers)
 [![Windows and macOS](https://img.shields.io/badge/OS-Windows%20%2B%20macOS-0e7490?style=flat-square)](#download)
 [![MIT license](https://img.shields.io/badge/license-MIT-475569?style=flat-square)](LICENSE)
 
