@@ -86,6 +86,14 @@ class Speech {
     this.onPartial = onPartial;
     this.complete = complete;
   }
+  // Cloud dictation gets one completed clip only. No previews, speculative
+  // uploads during a pause or local retry logic that could bill twice.
+  useCloudTranscription(recognize) {
+    this.pauseBlocks = 38;
+    this.recognize = recognize;
+    this.cloud = true;
+    this.onPartial = this.complete = null;
+  }
   discardTranscript() {
     this.pending?.controller.abort();
     this.pending = null;
@@ -244,6 +252,7 @@ class Speech {
       // server during longer dictation.
       if (
         this.recognize &&
+        !this.cloud &&
         this.quiet === this.pauseBlocks - 7 &&
         this.parts.length <= 150 &&
         this.attempts < 2

@@ -264,10 +264,33 @@ class Guard {
     const controls = await current.map;
     return this.observation === current ? hints(controls) : "";
   }
+  // Reuse the current screen's control map. Never expose a native ID, field
+  // value or title to a tool. A stale/ambiguous lookup has no usable result.
+  async inspectControl(name, signal) {
+    const observation = this.observation;
+    if (!observation?.map) return;
+    const items = await observation.map;
+    signal.throwIfAborted();
+    if (
+      this.observation !== observation ||
+      (observation.window && this.activeWindow() !== observation.window)
+    )
+      return;
+    const item = findLabel(items, { label: name });
+    if (!item || hit(items, item.x, item.y) !== item) return;
+    const { role, x, y } = item;
+    const selected = item.target.control.selected;
+    return {
+      role,
+      x,
+      y,
+      ...(typeof selected === "boolean" ? { selected } : {}),
+    };
+  }
   // Put a model's click on the control it named, or on the middle of the
   // control it already hit. Uses the same local accessibility read as the
   // review, so nothing more leaves the computer.
-  async aim(step) {
+  async aim(step, strict = false) {
     const { signal, observation } = this;
     if (observation?.window && this.activeWindow() !== observation.window)
       stale();
@@ -289,7 +312,7 @@ class Guard {
       if (observation?.window && this.activeWindow() !== observation.window)
         stale();
       const item = findLabel(items, { label: step.target });
-      if (!item)
+      if (!item || (strict && hit(items, item.x, item.y) !== item))
         throw new Changed(
           "No unique control with that name. Check the screen.",
         );
@@ -313,6 +336,31 @@ class Guard {
     }
     signal.throwIfAborted();
     const found = aim(items, step, bounds);
+    if (strict && step.target && items.length) {
+      if (
+        this.observation !== observation ||
+        (observation.window && this.activeWindow() !== observation.window)
+      )
+        stale();
+      const exact = findLabel(items, { label: step.target });
+      const at = hit(items, step.x, step.y);
+      const named = items.filter(
+        (item) => nameScore(item.name, step.target) === 3,
+      );
+      // Never silently turn a near miss into an unrelated button click.
+      // Equal labels need a unique direct hit. An explicit label without
+      // coordinates is resolved independently on the next observation.
+      if (
+        (exact && found?.item !== exact) ||
+        (named.length > 1 && (!at || at !== found?.item)) ||
+        (found &&
+          (!found.named || hit(items, found.x, found.y) !== found.item)) ||
+        (!found && named.length)
+      )
+        throw new Changed(
+          "The control does not uniquely match the requested position.",
+        );
+    }
     if (
       this.reviewMode() === "never" &&
       step.target &&

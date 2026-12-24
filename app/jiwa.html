@@ -171,6 +171,17 @@
             >
             <p id="chatAudioHint"></p>
           </div>
+          <div id="deepseekAudioOption" hidden>
+            <label
+              ><input type="checkbox" id="deepseekAudio" /> Use DeepSeek voice
+              recognition</label
+            >
+            <p>
+              Off by default. Sends each completed voice clip to DeepSeek for
+              transcription, including local commands. Charges may apply. Leave
+              off for local speech recognition.
+            </p>
+          </div>
         </article>
         <article id="pointerCard">
           <label><input type="checkbox" id="smartMouse" /> Smart mouse</label>
@@ -249,6 +260,28 @@
       </section>
       <section hidden id="models">
         <h1>Connections</h1>
+        <article id="deepseekCard" hidden>
+          <h3>DeepSeek Flash</h3>
+          <label for="deepseekMode">Task planning</label>
+          <select id="deepseekMode">
+            <option value="auto">Auto · Match the request</option>
+            <option value="fast">Fast · Keep reasoning off</option>
+            <option value="plan">Plan · Think through each task</option>
+          </select>
+          <p>
+            Auto uses extra reasoning for longer requests. Planning may take
+            more time and credits. Built-in commands still run locally.
+          </p>
+          <label
+            ><input type="checkbox" id="shareControls" /> Share visible control
+            names</label
+          >
+          <p>
+            Include button labels, positions and control states with screenshots
+            to help DeepSeek find targets. Labels may contain private
+            information.
+          </p>
+        </article>
         <article id="desktopCard">
           <label
             ><input type="checkbox" id="shareDesktop" /> Share desktop context

@@ -159,6 +159,8 @@ const { Attempts, Progress, semantic } = require("./evidence");
 const { Studio } = require("./studio");
 const attempts = new Attempts();
 const modelBatches = new WeakSet();
+const deepSeekBatches = new WeakSet();
+const backgroundBatches = new WeakSet();
 let lastLaunch;
 function rememberLaunch(name) {
   if (process.platform === "win32" && knownWindow(name)) {
@@ -816,6 +818,7 @@ function hearsDirectly() {
   const id = provider();
   return (
     isLive(id) ||
+    (id === "deepseek" && config.deepseekAudio === true) ||
     (id === "openrouter" && !!config.routerAudio) ||
     (id === "chatgpt" && !config.localVoice)
   );
@@ -972,6 +975,7 @@ handle("connect", async (choice) => {
     !!routerList?.find((m) => m.id === model)?.audio;
   next.onboarded = !!config.onboarded;
   if (!same) {
+    next.deepseekAudio = false;
     next.shareDesktop = false;
     journal.clear();
   }
@@ -996,6 +1000,7 @@ handle("forgetKey", () => {
   const slot = slots[provider()];
   if (!slot) return settings();
   const next = { ...config, autoListen: false };
+  if (provider() === "deepseek") next.deepseekAudio = false;
   delete next[slot];
   write(next);
   stop();
@@ -1575,8 +1580,10 @@ function doing({ action, text }) {
 // is still being written.
 const steps = {
   "Transcribing locally…": "Working",
+  "Transcribing with DeepSeek…": "Transcribing with DeepSeek",
   "Looking…": "Looking at your screen",
   "Thinking…": "Thinking",
+  "Planning…": "Planning the next steps",
   "Thinking locally…": "Thinking",
   "Checking…": "Checking the result",
   "Connecting to ChatGPT…": "Connecting to ChatGPT",
@@ -1750,7 +1757,9 @@ async function performSingle(task) {
     const step = { ...task.step };
     if (step.action === "scroll")
       return performSingle({ kind: "scroll", dy: step.dy });
-    const result = await act([step], true);
+    const steps = [step];
+    if (task.background) backgroundBatches.add(steps);
+    const result = await act(steps, true);
     if (step.action === "open" && result) throw Error(result);
     if (token === epoch) shortcuts.completed(step);
     return result || tr("Done");
@@ -1881,7 +1890,7 @@ async function performSingle(task) {
   return runBatch([{ action: "layout", task }], true);
 }
 async function act(steps, localOnly = false, expectedWindow) {
-  validate(steps);
+  validate(steps, deepSeekBatches.has(steps));
   if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
     acted = true;
   return runBatch(steps, localOnly, undefined, expectedWindow);
@@ -2162,7 +2171,8 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
       ) {
         // A zoom-confirmed label has no native control to snap to. Do not
         // shift it to a neighbouring control with a similar name.
-        if (!(resolveStep && s.visualOnly)) s = await guard.aim(s);
+        if (!(resolveStep && s.visualOnly))
+          s = await guard.aim(s, deepSeekBatches.has(steps));
         if (token !== epoch) throw Error("Cancelled");
       }
       const pointerInput = a.includes("click") || a === "scroll";
@@ -2180,6 +2190,8 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
             process.platform === "win32"
               ? screen.dipToScreenRect(null, primary().workArea)
               : primary().workArea,
+            process.platform,
+            backgroundBatches.has(steps),
           )
         : null;
       // An approval can move the pointer away from the intended click.
@@ -2606,7 +2618,10 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
           rememberLaunch(s.text);
           layouts.opened(s.text);
           memory.opened(s.text);
-        } else if (!opened && planProgress?.running) {
+        } else if (
+          !opened &&
+          (planProgress?.running || deepSeekBatches.has(steps))
+        ) {
           throw Error("Could not verify the foreground app.");
         }
         rememberAction(
@@ -3222,6 +3237,12 @@ function connect(voiceSession = false) {
     },
     audioEnabled: !!config.routerAudio,
     localVoice: mode === "chatgpt" && !!config.localVoice,
+    deepseekAudio: mode === "deepseek" && config.deepseekAudio === true,
+    deepseekMode: config.deepseekMode,
+    taskStatus: (completed) => {
+      if (mode !== "deepseek") return;
+      status("DeepSeek · Step " + (completed + 1) + " · Checking the screen");
+    },
     language: languageCode(config.language),
     preferences: [
       languageInstructions(config.language),
@@ -3257,6 +3278,25 @@ function connect(voiceSession = false) {
       if (task) return performDesktop(task);
     },
     // Window titles and recent actions require their own permission.
+    canInspect: (kind) =>
+      mode === "deepseek" &&
+      provider() === mode &&
+      (kind === "window_status"
+        ? config.shareDesktop === true
+        : kind === "control_status" && sharesControls(config, mode)),
+    inspect: async (kind, name, signal) => {
+      signal.throwIfAborted();
+      if (mode !== "deepseek" || provider() !== mode) return;
+      if (kind === "window_status" && config.shareDesktop === true) {
+        const win = await desktop().findWindow(name);
+        signal.throwIfAborted();
+        if (win && config.shareDesktop) return { minimized: !!win.minimized };
+      }
+      if (kind === "control_status" && sharesControls(config, mode))
+        return guard.inspectControl(name, signal);
+    },
+    unconfirmed: () =>
+      attempts.unknown || guard.unverifiedClick || guard.unverified,
     observe: async (frame, share = true) => {
       const names = share && sharesControls(config, provider());
       const includeDesktop =
@@ -3296,10 +3336,15 @@ function connect(voiceSession = false) {
       if (command !== undefined) return navigate(command);
       numbers.clear();
     },
-    act: async (steps, localOnly) => {
+    act: async (steps, localOnly, options) => {
       const token = epoch;
       try {
-        validate(steps);
+        const extended = mode === "deepseek" && !localOnly;
+        validate(steps, extended);
+        if (extended) {
+          deepSeekBatches.add(steps);
+          if (options?.background) backgroundBatches.add(steps);
+        }
         modelBatches.add(steps);
         if (attempts.unknown)
           throw Error("Previous action unconfirmed. Do not repeat it.");
@@ -3876,7 +3921,8 @@ function directOpen(text) {
     return (
       task.kind === "plan" &&
       task.steps[0]?.kind === "local" &&
-      task.steps[0].step?.action === "open"
+      (task.steps[0].step?.action === "open" ||
+        task.steps.every((step) => step.background))
     );
   return local(jiwa.splitCommand(text)[0], config.language)?.action === "open";
 }
@@ -4439,6 +4485,24 @@ else
               write({ ...config, spaceShortcuts: value });
               updateSpaceWatch();
             }
+            if (
+              provider() === "deepseek" &&
+              ((op === "deepseekAudio" && typeof value === "boolean") ||
+                (op === "deepseekMode" &&
+                  ["auto", "fast", "plan"].includes(value)))
+            ) {
+              stop();
+              write({ ...config, [op]: value });
+              refreshSettings();
+            }
+            if (
+              op === "shareControls" &&
+              provider() === "deepseek" &&
+              typeof value === "boolean"
+            ) {
+              stop();
+              change("shareControls", value);
+            }
             if (op === "smartMouse" && typeof value === "boolean")
               write({ ...config, smartMouse: value });
             if (op === "rememberChats" && typeof value === "boolean") {
@@ -4511,6 +4575,10 @@ else
                   : "",
             direct: configured() && hearsDirectly() && config.voice !== false,
             chatAudio: !config.localVoice,
+            deepseekAudio:
+              provider() === "deepseek" && config.deepseekAudio === true,
+            deepseekMode: config.deepseekMode || "auto",
+            shareControls: sharesControls(config, provider()),
             voiceEnabled: config.voice !== false,
             packagedSpeech: !!whisper,
             active: !!(busy || voice || reviewing()),
