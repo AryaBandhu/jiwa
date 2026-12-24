@@ -111,7 +111,7 @@ function start(adapter) {
   }
   function enableWake(cloud) {
     wakeMode = cloud ? "live" : "local";
-    const { Listener } = require("./wake");
+    const { Listener, watchWakeProcess } = require("./wake");
     const session = new Listener();
     const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH } =
       process.env;
@@ -121,22 +121,18 @@ function start(adapter) {
       {
         env: { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH },
         windowsHide: true,
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: ["ignore", "pipe", "pipe"],
       },
     ));
     wakeState = "starting";
     notify("wake", "Starting local speech recognition");
-    const failed = () => {
-      if (listener === child) {
+    watchWakeProcess(child, {
+      isCurrent: () => listener === child,
+      onFail: (message) => {
         disableWake();
-        notify(
-          "error",
-          "Check microphone permission and Windows English (US) speech.",
-        );
-      }
-    };
-    child.on("error", failed);
-    child.on("exit", failed);
+        notify("error", message);
+      },
+    });
     require("node:readline")
       .createInterface({ input: child.stdout })
       .on("line", async (line) => {
