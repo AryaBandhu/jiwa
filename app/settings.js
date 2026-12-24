@@ -408,7 +408,7 @@ const pages = {
             value: "never",
             title: tr("Hands-free"),
             detail: tr(
-              "Jiwa never asks. Everything you request runs automatically, and it fixes its own mistakes.",
+              "Routine steps run without asking. Jiwa asks before it sends, pays, deletes or uploads, and never does those unless you asked.",
             ),
           },
         ],
@@ -418,7 +418,7 @@ const pages = {
       tip(
         tr(
           never
-            ? "A wrong click could send, buy or delete something. Stop still works at any time."
+            ? "Anything that can't be undone still asks first. Stop works at any time."
             : "You can always say or press Stop.",
         ),
         never && "warn",

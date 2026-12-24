@@ -78,7 +78,8 @@ function prepare() {
     git("archive", "--format=tar", "-o", archive, revision, "--", ...inputs);
     const data = path.join(dir, "data");
     fs.mkdirSync(data);
-    execFileSync("tar", ["-xf", archive, "-C", data], { windowsHide: true });
+    // A relative path: GNU tar (as in Git Bash) reads “D:” as a remote host.
+    execFileSync("tar", ["-xf", "../data.tar"], { cwd: data, windowsHide: true });
     fs.renameSync(data, root);
     console.log("Installed test fixtures for " + revision);
   } finally {

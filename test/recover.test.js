@@ -114,13 +114,16 @@ test("a lost window reports back to the model instead of pausing", async () => {
   assert.deepEqual(desk.keys, []);
 });
 
-test("a screen that moved before an unnamed click reports back without clicking", async () => {
+test("a screen that moved before an unnamed click never clicks it", async () => {
+  // Asking only about what matters: a click Jiwa can't name is asked about,
+  // whatever the model calls it, and a screen that moved after the answer
+  // pauses instead of clicking what was approved.
   const desk = desktop("win32", "matters");
   let clicks = 0;
   desk.driver.click = () => clicks++;
   desk.guard = undefined;
-  const result = await desk.actWithMovingScreen([click]);
-  assert.match(result, /Nothing was clicked/);
+  await assert.rejects(desk.actWithMovingScreen([click]), /target changed/);
+  assert.deepEqual(desk.approvals, ["click"]);
   assert.equal(clicks, 0);
 });
 
@@ -159,7 +162,9 @@ test("a click that changed nothing twice is reported back unless clicks are revi
       assert.match(result, /Remaining actions were skipped/);
     }
     assert.equal(clicks, 1, mode);
-    assert.deepEqual(desk.approvals, mode === "clicks" ? ["click"] : [], mode);
+    // Hands-free doesn't ask about routine clicks. The other two ask about a
+    // click Jiwa can't name, once.
+    assert.deepEqual(desk.approvals, mode === "never" ? [] : ["click"], mode);
     assert.deepEqual(desk.keys, [], mode);
   }
 });

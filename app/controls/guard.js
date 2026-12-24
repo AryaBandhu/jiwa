@@ -8,7 +8,10 @@ const {
   aim,
   nameScore,
 } = require("./map");
-const { cost, needsHand } = require("./cost");
+const { cost, costs, needsHand } = require("./cost");
+const { consequence, decide, blocked } = require("./policy");
+const { secretText, handoff } = require("./secrets");
+const { sameDraft } = require("./email");
 const { expectation, verifyGoal, buttonRenamed } = require("../evidence");
 const renamed = "Clicked once. The button label changed.";
 
@@ -107,6 +110,8 @@ class Guard {
     showLabel,
     delay = wait,
     reviewMode = () => "all",
+    // The person's own request, from ../intent.js. Null: none to go by.
+    scope = () => null,
     front = () => null,
     activeWindow = () => null,
   }) {
@@ -119,17 +124,24 @@ class Guard {
       showLabel,
       delay,
       reviewMode,
+      scope,
       front,
       activeWindow,
     });
     this.reset();
   }
-  asks(step, item, kind) {
+  // `asked`: the person's request asked for this lasting step in a way that
+  // needs no question (see policy.decide). The review mode still applies.
+  asks(step, item, kind, asked = false) {
     const mode = this.reviewMode();
-    // Hands-free: the person already allowed everything they ask for,
-    // sends included. Nothing waits for a click on Allow.
+    // A sent message, a payment or a deletion can't be taken back, and a
+    // model can do one when it was only asked to edit. These ask in every
+    // mode, hands-free included.
+    if (!asked && consequence(step, kind, { command: this.command(step) }))
+      return true;
+    // Hands-free: everything else the person asked for runs without a
+    // click on Allow.
     if (mode === "never") return false;
-    if (kind === "send" || step.effect === "send") return true;
     // A numbered selection is chosen locally from a badge, so it always gets
     // the preview and one-time approval promised in SECURITY.md.
     if (item?.number != null) return true;
@@ -150,6 +162,8 @@ class Guard {
     // Words typed for one request must never appear in a question about another.
     this.typed = null;
     this.typedBefore = false;
+    this.line = "";
+    this.lineApp = null;
   }
   get signal() {
     return this.controller.signal;
@@ -159,6 +173,10 @@ class Guard {
   // typing twice, because the last words may be only part of the message.
   wrote(text) {
     const app = this.front();
+    // Everything typed since the last other input: the line a Return in a
+    // terminal would run. Unlike `typed`, a second piece adds to it.
+    this.line = (app && this.lineApp === app.id ? this.line : "") + text;
+    this.lineApp = app?.id ?? null;
     const again = this.typedBefore;
     this.typedBefore = true;
     this.typed = null;
@@ -170,6 +188,13 @@ class Guard {
       text,
       at: performance.now(),
     };
+  }
+  // The line a terminal would run if this step pressed Return: what was typed
+  // before it in the same app, plus this step's own text.
+  command(step) {
+    const app = this.front();
+    const before = app && this.lineApp === app.id ? this.line : "";
+    return step.action === "type" ? before + step.text : before;
   }
   // Look again right before the question. The person may have moved to another
   // window of the same app since the last screen was read.
@@ -388,6 +413,9 @@ class Guard {
       usePointer = false,
       retargeted = false,
       claim,
+      // A saved workflow has no request of its own. It always asks instead.
+      workflow = false,
+      email,
     } = {},
   ) {
     const { signal, observation } = this;
@@ -420,31 +448,82 @@ class Guard {
     }
     const review = needsReview(step, item);
     if (!click && !review) return {};
+    // A secret is the person's to type. Hand the field over instead. The
+    // password-field check runs while the screen is read, so it adds no wait.
+    let secureField = null;
+    if (step.action === "type") {
+      const secret = secretText(step.text, this.scope()?.text);
+      if (secret) {
+        this.log?.(step, "secret", "handed over: " + secret, {});
+        throw handoff(secret);
+      }
+      secureField = this.access.run?.("secure");
+    }
     await check();
     const frame = observation?.frame ?? (await this.read());
     signal.throwIfAborted();
     if (!frame) stale();
+    if ((await secureField) === true) {
+      this.log?.(step, "secret", "handed over: password field", {});
+      throw handoff("field");
+    }
+    signal.throwIfAborted();
     if (!observation && !this.observation)
       this.observation = { frame, map: null, window: this.activeWindow() };
     // A saved sequence can outlive the connection for which someone
     // reduced model prompts. Always review its sensitive steps.
     const app = review ? this.front() : null;
-    const kind = review ? cost(step, { item, app }) : null;
+    const risks = review ? costs(step, { item, app }) : [];
+    const kind = risks[0] ?? null;
+    if (email && (kind !== "send" || !email.current() || !item || workflow ||
+        this.reviewMode() !== "never" || step.action !== "click")) stale(true);
+    const draft = email?.draft;
+    if (draft && (item.target.window !== draft.window ||
+        item.target.control.id !== draft.control.id)) stale(true);
+    // Priority is for the preview only. A model label such as "run" must
+    // never hide an independently detected submission.
+    const request = workflow || !risks.length ? null : this.scope();
+    const command = risks.includes("run") ? this.command(step) : "";
+    const independent = { ...step, effect: "none" };
+    let ask = false;
+    let go = false;
+    for (const risk of risks) {
+      const lasting = consequence(independent, risk, { command });
+      if (!lasting) continue;
+      const verdict = decide(lasting, request, {
+        handsFree: this.reviewMode() === "never",
+        step,
+        item,
+      });
+      this.log?.(step, lasting, verdict.decision, {
+        app: risk !== step.effect,
+        model: risk === step.effect,
+      });
+      if (verdict.decision === "block") throw blocked(lasting, verdict.why);
+      ask ||= verdict.decision === "ask";
+      go ||= verdict.decision === "go";
+    }
     let reviewed = false;
-    if (review && (requireReview || this.asks(step, item, kind))) {
+    if (
+      review &&
+      (email || requireReview || ask || this.asks(step, item, kind, go))
+    ) {
       reviewed = true;
       const typed = this.typed;
       const words = await this.written(app, item);
       signal.throwIfAborted();
       const proposal = {
         step,
+        ...(draft && { email: draft }),
         item,
         frame,
         signal,
         kind,
         app,
         words,
-        hand: needsHand(step, kind, item),
+        hand:
+          (!!email && !draft) || needsHand(step, kind, item) ||
+          risks.some((risk) => risk !== "unknown" && needsHand(step, risk, item)),
       };
       if (!(await this.approve(proposal))) throw Error("Action cancelled");
       signal.throwIfAborted();
@@ -457,6 +536,15 @@ class Guard {
       if (words && !(await this.inWindow(await typed.window, item)))
         stale(true);
       signal.throwIfAborted();
+      // A native Send control and a matching full draft replace the pixel
+      // comparison only for this one reviewed click. Animations elsewhere
+      // are irrelevant. Recheck again at the pointer before dispatch.
+      if (draft) {
+        if (!usePointer || !email.current() ||
+            !sameDraft(draft, await this.access.run("draft"))) stale(true);
+        signal.throwIfAborted();
+        return { frame, target: item.target, reviewed, email };
+      }
     }
     // Windows binds Close to a specific native window and rechecks its
     // handle before posting SC_CLOSE. A moving page is still that window.
@@ -569,10 +657,18 @@ class Guard {
     signal.throwIfAborted();
     return { frame, target: found.item.target, step: next };
   }
-  async recheck({ target, frame, reviewed = false }, step, point) {
+  async recheck({ target, frame, reviewed = false, email }, step, point) {
     const { signal } = this;
     const window = this.observation?.window;
     if (window && this.activeWindow() !== window) stale(reviewed);
+    if (email) {
+      if (!reviewed || !point || !target || !email.current() ||
+          !sameDraft(email.draft, await this.access.run("draft", { point }))) stale(true);
+      signal.throwIfAborted();
+      // The point and the entire draft were checked in one native read.
+      if (!email.current()) stale(true);
+      return;
+    }
     if (target) {
       const verified = await this.access.run(
         "matches",
@@ -614,6 +710,7 @@ class Guard {
     if (!mutates(step)) return "";
     // Any other input can send the words or open another conversation.
     if (!["type", "scroll"].includes(step.action)) this.typed = null;
+    if (step.action !== "type") this.line = "";
     const { signal, observation } = this;
     if (!observation) return "";
     const next = async () => {
@@ -630,14 +727,24 @@ class Guard {
     const unchanged = (frame) =>
       frame === observation.frame ||
       (local && this.patchMatches(observation.frame, frame, step));
+    const goal =
+      (local || step.effect === "send") &&
+      expectation(step, observation, (await observation.map) || []);
+    // A focused empty field often looks identical. Check the control first
+    // and capture the next baseline once, without polling for pixel changes.
+    const field = goal?.kind === "focus";
+    const focused =
+      field && (await verifyGoal(goal, this, observation.window, signal));
     let frame = await next();
-    let same = unchanged(frame);
+    if (field && observation.window && this.activeWindow() !== observation.window)
+      stale();
+    let same = field ? !focused : unchanged(frame);
     // A slow dialog should not cause the next step to land on the old UI.
     // Poll for visual feedback only, without resending input.
     for (const ms of more && (local || step.action === "open")
       ? [120, 180, 260]
       : [120]) {
-      if (!same) break;
+      if (field || !same) break;
       // If only unrelated areas are moving, a full-screen refresh is already
       // available to the model. Don't keep waiting on a ticking clock.
       if (ms > 120 && frame !== observation.frame) break;
@@ -645,14 +752,11 @@ class Guard {
       frame = await next();
       same = unchanged(frame);
     }
-    const goal =
-      (local || step.effect === "send") &&
-      expectation(step, observation, (await observation.map) || []);
     let labelChanged = false;
-    if (goal) {
+    if (goal && !field) {
       same = !(await verifyGoal(goal, this, observation.window, signal));
       if (!same) frame = await next();
-    } else if (same && local && !more) {
+    } else if (!goal && same && local && !more) {
       labelChanged = await buttonRenamed(step, observation, this, signal);
       if (labelChanged) same = false;
     }

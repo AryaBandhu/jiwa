@@ -14,6 +14,7 @@ const { google, router } = require("./gemini-wire");
 const { liveModels } = require("./providers");
 const { operations: windowOps, windowTarget } = require("./window-control");
 const { missedClick } = require("./controls/guard");
+const { Navigation, parseNavigation, correctedDestination } = require("./live-navigation");
 
 const jpeg = "data:image/jpeg;base64,";
 const frameInterval = 1000;
@@ -32,10 +33,15 @@ function joinSpeech(previous, chunk) {
     next = chunk.trimStart();
   if (
     head &&
-    (next === head || next.toLowerCase().startsWith(head.toLowerCase() + " "))
+    (next === head ||
+      (next.toLowerCase().startsWith(head.toLowerCase()) &&
+        /^[\s,;.!]/u.test(next.slice(head.length))))
   )
     return next;
   if (/\s$/u.test(previous) || /^\s/u.test(chunk)) return previous + chunk;
+  if (/(?:^|\s)(?:chrome|gmail|edge|brave|firefox|notepad|calculator|kholo|khol do|open)[,.]?$/i.test(head) &&
+      /^(?:kholo|khol|chrome|gmail|open|usme|usmein|draft)\b/i.test(next))
+    return previous + " " + chunk;
   // Some providers omit the space between complete words. Never add one
   // inside an arbitrary name, dictated value or partial word.
   if (
@@ -55,10 +61,26 @@ function joinSpeech(previous, chunk) {
 
 function quickVoiceRequest(task) {
   return (
-    ["scroll", "new_tab", "browser_control"].includes(task?.kind) ||
+    ["scroll", "new_tab", "browser_control", "send_draft"].includes(task?.kind) ||
     (task?.kind === "calculation" && !task.show) ||
     (task?.kind === "target" && task.gesture === "move")
   );
+}
+
+// A recognition hint for complete navigation commands only. Never edit
+// turn.heard, user dictation, destinations, or the text used by the guard.
+function navigationHint(raw) {
+  if (raw.length > 100) return;
+  const text = raw
+    .trim()
+    .replace(/^(?:(?:um+|uh+|erm+|hmm+|please|zara|jiwa)[, ]+)+/i, "")
+    .replace(/(?:,? +please)?[.!?]*$/i, "")
+    .trim();
+  if (
+    text !== raw &&
+    /^(?:scroll (?:up|down|upar|neeche|niche)(?: karo| kar do)?|(?:open (?:a )?)?new tab(?: kholo| khol do)?)$/i.test(text)
+  )
+    return text;
 }
 
 // Before the socket opens, a transport error says nothing about the API key.
@@ -175,6 +197,10 @@ class Gemini {
     this.seen = new Set();
   }
   async voiceReady() {
+    if (this.direct && this.navigateEarly && !this.recognizer)
+      this.recognizer = this.localSpeech?.((parsed) =>
+        this.localPrefix(parsed),
+      );
     await this.connect();
   }
   connect() {
@@ -326,6 +352,30 @@ class Gemini {
     if (this.ws.bufferedAmount > 1024 * 1024)
       return this.fail("Gemini Live upload stalled. Check your connection.");
     this.send(this.wire.audio(data.toString("base64")));
+    // Sometimes the transcript pauses at "Chrome kholo" while speech
+    // continues. Only count newly voiced samples, never elapsed silence.
+    const candidate = this.turn?.prefix;
+    if (
+      candidate &&
+      !this.turn.voiceEnded &&
+      !this.turn.deferredDone &&
+      !this.turn.rounds &&
+      isLoud(data) &&
+      ++candidate.blocks >= 12
+    ) {
+      this.turn.prefix = null;
+      this.advanceNavigation(this.turn, {
+        ...candidate.parsed,
+        continued: true,
+      });
+    }
+    if (
+      !this.turn?.rounds &&
+      !this.turn?.voiceEnded &&
+      !this.turn?.preparing &&
+      performance.now() >= (this.feedbackUntil || 0)
+    )
+      this.recognizer?.push(data);
     // Some utterances get no server event at all. Use the 20 ms microphone
     // blocks only for feedback, never to authorize a desktop action.
     if (!this.turn && this.missed) {
@@ -338,6 +388,7 @@ class Gemini {
         if (this.quietBlocks != null && ++this.quietBlocks >= 300) {
           this.quietBlocks = null;
           this.speaking = false;
+          this.recognizer?.reset();
           this.missed();
           this.renewIfIdle();
         }
@@ -418,7 +469,7 @@ class Gemini {
     ))
       this.send(message);
   }
-  // Only constrain the next tool call. A transcript never triggers input by itself.
+  // Constrain the model's next tool call. Early local navigation is separate.
   expect(turn, raw) {
     if (turn.rounds || typeof raw !== "string") return;
     if (this.streaming) raw = require("./browser-voice").liveBrowserSpeech(raw);
@@ -433,6 +484,20 @@ class Gemini {
     // Only the user's transcript can choose a local desktop request.
     turn.desktop =
       !turn.declined && this.performDesktop && this.desktopRequest?.(raw);
+    if (
+      this.streaming &&
+      !turn.declined &&
+      !turn.desktop &&
+      this.performDesktop
+    ) {
+      const hint = navigationHint(raw);
+      const task = hint && this.desktopRequest?.(hint);
+      if (
+        task?.kind === "scroll" ||
+        (task?.kind === "new_tab" && !task.destination)
+      )
+        turn.desktop = task;
+    }
     if (turn.desktop) {
       if (turn.desktop.kind === "new_tab") this.prepareTabs?.();
       turn.launch = turn.builtin = turn.target = turn.afterLaunch = null;
@@ -510,6 +575,182 @@ class Gemini {
   readWords(frame, signal) {
     return readWords(frame, signal);
   }
+  localPrefix(parsed) {
+    if (
+      !this.direct ||
+      !this.streaming ||
+      !this.ready ||
+      this.closed ||
+      this.turn?.rounds ||
+      this.turn?.preparing ||
+      this.turn?.voiceEnded ||
+      this.turn?.deferredDone ||
+      !this.canNavigate?.()
+    )
+      return;
+    // Never feed a local hypothesis into the model, permission scope or
+    // dictation. The user's final provider transcript remains authoritative.
+    let turn = this.turn;
+    if (!parsed || parsed.refused) {
+      turn?.navigation?.update(null);
+      return;
+    }
+    if (turn?.heard) {
+      const known = parseNavigation(turn.heard);
+      if (
+        !known ||
+        known.refused ||
+        known.steps.length > parsed.steps.length ||
+        (known.steps.length === parsed.steps.length &&
+          (known.continued || known.rest)) ||
+        known.steps.some((s, i) => parsed.steps[i]?.name !== s.name)
+      )
+        return;
+    }
+    if (!turn) {
+      turn = this.begin();
+      turn.localStart = !this.collecting;
+    }
+    this.advanceNavigation(turn, parsed);
+  }
+  advanceNavigation(turn, parsed) {
+    if (!turn.navigation) {
+      if (
+        !this.canNavigate?.() ||
+        !this.navigateEarly ||
+        !parsed ||
+        parsed.refused ||
+        (!parsed.continued && parsed.steps.length < 2)
+      )
+        return;
+      this.collecting = true;
+      turn.navigation = new Navigation(async (step, signal) => {
+        if (!this.canNavigate() || this.turn !== turn || signal.aborted)
+          throw Error("Navigation stopped.");
+        turn.checkTab = await this.navigateEarly(step, signal, turn.foreground);
+        if (this.turn !== turn || signal.aborted) return;
+        turn.foreground = this.activeTarget?.("active");
+        this.arm();
+      }, turn.controller.signal);
+    }
+    turn.navigation.update(parsed);
+  }
+  async finishNavigation(turn) {
+    let queue = turn.navigation;
+    let parsed = parseNavigation(turn.heard);
+    const correction = correctedDestination(turn.heard);
+    queue.update(turn.declined || correction ? null : parsed, true);
+    await queue.pending;
+    if (this.turn !== turn || turn.controller.signal.aborted) return;
+    // WebSocket callbacks can overlap an OS launch. Reconcile the newest
+    // revision and include any calls received during that launch.
+    if (turn.finishingText !== turn.heard) {
+      turn.finishingText = turn.heard;
+      return this.finishNavigation(turn);
+    }
+    if (
+      correction &&
+      !queue.failed &&
+      !turn.declined &&
+      !turn.redirected &&
+      !queue.started.some((s) => s.name === correction.steps[0].name)
+    ) {
+      turn.redirected = true;
+      parsed = correction;
+      queue = turn.navigation = new Navigation(
+        queue.run,
+        turn.controller.signal,
+      );
+      queue.update(parsed, true);
+      await queue.pending;
+      if (this.turn !== turn || turn.controller.signal.aborted) return;
+      if (turn.finishingText !== turn.heard) queue.changed = true;
+    }
+    if (parsed?.rest && !queue.failed && !queue.changed && (turn.deferred?.length || turn.deferredDone)) {
+      if ((typeof turn.checkTab === "function" && !(await turn.checkTab())) ||
+          !this.canNavigate() || this.activeTarget?.("active") !== turn.foreground)
+        queue.failed = "The active tab or window changed. I stopped the remaining steps.";
+      if (this.turn !== turn || turn.controller.signal.aborted) return;
+      if (turn.finishingText !== turn.heard) queue.changed = true;
+    }
+    const failed =
+      queue.failed ||
+      queue.changed ||
+      !parsed ||
+      parsed.refused ||
+      turn.declined;
+    if (
+      !failed &&
+      parsed.rest &&
+      !turn.deferred?.length &&
+      !turn.deferredDone
+    ) {
+      turn.settling = false;
+      return;
+    }
+    const calls = [
+      ...new Map(
+        (turn.deferred || [])
+          .filter(
+            (c) =>
+              c.name === "desktop" &&
+              typeof c.id === "string" &&
+              c.id &&
+              !this.seen.has(c.id),
+          )
+          .map((c) => [c.id, c]),
+      ).values(),
+    ];
+    for (const call of calls) this.seen.add(call.id);
+    this.collecting = false;
+    delete turn.deferred;
+    delete turn.deferredDone;
+    const names = queue.started.map((s) => s.name);
+    const receipt = failed
+      ? queue.failed || "The request changed. I stopped the remaining steps."
+      : "Opened " + names.join(", ") + ".";
+    const results = (output) =>
+      calls.map(({ id, name }) => ({ id, name, response: { output } }));
+    if (failed || !parsed.rest) {
+      if (calls.length) this.finishTools(results(receipt), false);
+      this.localReceipt = {
+        until: performance.now() + 6000,
+        phrase: turn.heard?.trim(),
+      };
+      turn.controller.abort();
+      this.turn = null;
+      clearTimeout(this.timer);
+      this.done(receipt, failed ? "note" : "done");
+      return this.renewIfIdle();
+    }
+    // Never apply model actions proposed against the pre-launch screen.
+    // Continue with only the unconsumed text and a fresh image.
+    turn.rounds = 1;
+    turn.launch =
+      turn.builtin =
+      turn.desktop =
+      turn.possibleLaunch =
+      turn.target =
+        null;
+    turn.afterLaunch = null;
+    turn.reply = "";
+    turn.remaining = parsed.rest;
+    turn.attempted = true;
+    turn.preparing = true;
+    const data = await this.screen.update(true);
+    if (this.turn !== turn) return;
+    turn.preparing = false;
+    this.deadline(turn);
+    const prompt =
+      receipt +
+      " These steps already ran. Do not repeat them. Check the new screen and continue only the remaining user request: " +
+      JSON.stringify(parsed.rest);
+    turn.toolTurn = !!calls.length;
+    const messages = calls.length
+      ? this.wire.results(results(prompt), data)
+      : this.wire.text(prompt, data);
+    for (const message of messages) this.send(message);
+  }
   async receive(e) {
     if (e.resume) this.handle = e.resume.resumable ? e.resume.newHandle : null;
     if (e.renew) {
@@ -554,7 +795,21 @@ class Gemini {
       }
       if (e.ended || late?.length) return;
     }
+    if (
+      e.started &&
+      this.turn?.localStart &&
+      !this.turn.heard &&
+      !e.interrupted &&
+      !e.cancelled?.length
+    ) {
+      this.turn.localStart = false;
+      e = { ...e, started: false };
+    }
     if (e.started) this.speaking = true;
+    if (e.ended || e.done) {
+      this.recognizer?.reset();
+      if (this.turn) this.turn.prefix = null;
+    }
     if (
       e.started ||
       e.interrupted ||
@@ -601,6 +856,29 @@ class Gemini {
         : e.transcript;
       this.expect(turn, turn.heard);
       this.heard?.(turn.heard);
+      if (
+        this.direct &&
+        this.navigateEarly &&
+        !turn.rounds &&
+        !turn.preparing
+      ) {
+        const parsed = parseNavigation(turn.heard);
+        turn.prefix = null;
+        if (
+          !e.ended &&
+          !e.done &&
+          !turn.voiceEnded &&
+          !turn.declined &&
+          parsed &&
+          !parsed.refused &&
+          !parsed.rest &&
+          this.canNavigate?.() &&
+          parsed.steps.at(-1).name !== "google"
+        )
+          turn.prefix = { parsed, blocks: 0 };
+        if (turn.navigation || (!e.ended && !e.done && !turn.voiceEnded))
+          this.advanceNavigation(turn, turn.declined ? null : parsed);
+      }
       this.deadline(turn);
     }
     if (turn.toolTurn && !turn.pending && (e.delta || e.audio?.length))
@@ -614,6 +892,7 @@ class Gemini {
         (turn.emptyBoundary || e.ended)) ||
       (this.collecting &&
         (!turn.heard?.trim() || turn.deferred?.length || e.calls?.length)) ||
+      (turn.navigation && !turn.rounds) ||
       turn.desktop ||
       turn.pending ||
       turn.unconfirmed ||
@@ -672,7 +951,10 @@ class Gemini {
       let heard;
       do {
         heard = turn.heard;
-        await delay(turn.voiceEnded ? 160 : 220);
+        // Compensate for the shorter Gemini silence setting on commands
+        // other than scrolling and opening a tab.
+        const navigation = ["scroll", "new_tab"].includes(turn.desktop?.kind);
+        await delay((turn.voiceEnded ? 160 : 220) + (navigation ? 0 : 100));
         if (
           this.turn !== turn ||
           turn.controller.signal.aborted ||
@@ -686,6 +968,11 @@ class Gemini {
       // End-of-audio can precede the first word. Wait for the transcript
       // or model completion instead of trusting a proposed click by itself.
       if (!turn.heard?.trim() && !turn.deferredDone) return;
+      if (turn.navigation) {
+        turn.settling = true;
+        turn.finishingText = turn.heard;
+        return this.finishNavigation(turn);
+      }
       this.collecting = false;
       if (
         !turn.heard?.trim() ||
@@ -877,7 +1164,9 @@ class Gemini {
     let failed = false;
     try {
       if (
-        (["target", "scroll", "browser_control"].includes(turn.desktop.kind) ||
+        (["target", "scroll", "browser_control", "send_draft"].includes(
+          turn.desktop.kind,
+        ) ||
           ["target", "scroll", "browser_control"].includes(
             turn.desktop.steps?.[0]?.kind,
           )) &&
@@ -1039,7 +1328,17 @@ class Gemini {
       if (turn.builtin?.action === "close_tab") return validate([turn.builtin]);
       if (windowOps.includes(turn.builtin?.action))
         return validate([turn.builtin]);
-      return validate(c.args?.steps);
+      const steps = validate(c.args?.steps);
+      if (
+        turn.navigation &&
+        steps.some(
+          (s) =>
+            s.action === "open" &&
+            turn.navigation.started.some((step) => step.name === s.text),
+        )
+      )
+        return [{ action: "wait" }];
+      return steps;
     };
     let batches;
     try {
@@ -1206,7 +1505,9 @@ class Gemini {
           ? "This action already ran. The duplicate was skipped. Stop and wait for a new request."
           : await this.act(input);
         if (this.turn !== turn) return;
-        const failed = failedStep.test(output || "");
+        const uncertain = !skip && this.actionUnconfirmed?.();
+        const failed = uncertain || failedStep.test(output || "");
+        if (uncertain) turn.stopForReview = true;
         if (turn.afterLaunch && !skip && !failed) {
           if (this.activeTarget?.(opening.step.text) == null)
             output =
@@ -1293,6 +1594,21 @@ class Gemini {
           response: { output: output || "Executed" },
         });
       }
+      // The dispatcher will reject all further input until the user speaks.
+      // Finish now instead of sending another screenshot and requesting
+      // repeated attempts that cannot run.
+      if (turn.stopForReview) {
+        this.finishTools(results, false);
+        this.turn = null;
+        turn.controller.abort();
+        clearTimeout(this.timer);
+        this.done(
+          "I couldn't confirm the last action. Check the result before trying again.",
+          "note",
+        );
+        this.renewIfIdle();
+        return;
+      }
       // A verified local action is finished. Don't hold up the next spoken
       // request while an optional spoken acknowledgement is generated.
       if (single) {
@@ -1351,6 +1667,7 @@ class Gemini {
     }
   }
   barge() {
+    if (this.turn) this.recognizer?.reset();
     this.collecting = false;
     this.feedbackUntil = 0;
     this.stopAudio?.();
@@ -1362,6 +1679,7 @@ class Gemini {
     this.done("Listening…");
   }
   interrupt() {
+    this.recognizer?.reset();
     this.collecting = false;
     this.feedbackUntil = 0;
     this.stopAudio?.();
@@ -1376,6 +1694,7 @@ class Gemini {
     }
   }
   disconnect({ keepDeadline = false } = {}) {
+    this.recognizer?.reset();
     this.localReceipt = null;
     this.collecting = false;
     this.feedbackUntil = 0;
@@ -1394,6 +1713,7 @@ class Gemini {
     this.finishConnect = null;
   }
   close() {
+    this.recognizer?.close();
     this.stopAudio?.();
     this.turn?.controller.abort();
     this.closed = true;

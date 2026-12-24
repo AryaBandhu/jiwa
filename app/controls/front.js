@@ -55,6 +55,12 @@ function windows() {
       const app = { id, name: id.replace(/\.exe$/i, "") };
       // Only for local identity checks, never include a path in a tool result.
       Object.defineProperty(app, "executable", { value: executable });
+      // The window title tells a chat site from a search page in a browser.
+      // Like the path, it stays out of anything sent to a model.
+      const caption = Buffer.alloc(1024);
+      Object.defineProperty(app, "title", {
+        value: caption.toString("utf16le", 0, 2 * title(window, caption, 512)).trim(),
+      });
       if (identifyPackage) {
         // UWP windows can have a shared frame owned by Windows. Only
         // the inner application window identifies the actual package.

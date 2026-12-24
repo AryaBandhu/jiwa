@@ -1596,6 +1596,21 @@ test("mixed replay and new tool IDs stop without repeating input or dropping voi
   assert.equal(errors.length, 0);
   assert.match(answers.at(-1), /already ran/);
 });
+test("a locked dispatcher ends the turn without another attempt or model round", async (t) => {
+  const { bot, actions, answers } = setup(t, "gemini", {
+    actionUnconfirmed: () => true,
+  });
+  await start(bot);
+  await bot.ask("Fill the form");
+  await bot.receive({calls:[
+    desktopCall("field", { action:"click", x:100, y:200 }),
+    desktopCall("input", { action:"type", text:"Sample" }),
+  ]});
+  assert.equal(actions.length, 1);
+  assert.equal(bot.turn, null);
+  assert.match(answers.at(-1), /couldn't confirm/);
+});
+
 test("a failed or uncertain click stops dependent parallel calls", async (t) => {
   for (const output of [
     "The click step did not work: lost target.",
@@ -1789,6 +1804,30 @@ test("Live waits for speech end when a later fragment can negate an early comman
   await bot.receive({ spoken: true, ended: true });
   assert.deepEqual(actions, []);
   assert.deepEqual(answers, ["No action taken."]);
+});
+test("a complete spoken email request opens one local review, late model clicks never send", async (t) => {
+  const tasks = [];
+  const { bot, actions } = setup(t, "gemini", {
+    desktopRequest: (text) =>
+      require("../app/controls/email").emailRequest(text) ? { kind: "send_draft" } : undefined,
+    performDesktop: async (task) => {
+      tasks.push(task.kind);
+      return "Action cancelled";
+    },
+  });
+  await start(bot);
+  bot.streaming = true;
+  bot.screen.previous = blue;
+  await bot.receive({ started: true });
+  await bot.receive({ spoken: true, transcript: "send the email" });
+  assert.deepEqual(tasks, []);
+  await bot.receive({ spoken: true, ended: true });
+  assert.deepEqual(tasks, ["send_draft"]);
+  await bot.receive({ spoken: true, ended: true });
+  await bot.receive({ calls: [desktopCall("late-send", { action: "click", target: "Send" })] });
+  await bot.receive({ done: true });
+  assert.deepEqual(tasks, ["send_draft"]);
+  assert.deepEqual(actions, []);
 });
 test("one finished local request consumes duplicate pending packets once", async (t) => {
   let count = 0;

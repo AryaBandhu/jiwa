@@ -34,7 +34,23 @@ Say *"Desktop dikhao"* or *"Windows D dabao"* to show the desktop. Say *"Screens
 
 For an existing draft, try *"Screenshot lo, is Gmail draft mein attach karo aur send karo."* For a new message, give the full recipient address, subject and message. Sign in to Gmail in your browser first. Jiwa works through the visible browser interface. On Windows the attachment action supports the standard browser Open dialog. With a custom picker or on Mac, select the file yourself.
 
-In hands-free mode Jiwa uploads and sends as soon as you ask, so name the recipient and message clearly. A site can receive the file immediately. A sign-in screen can require your help.
+In hands-free mode Jiwa asks once before it uploads or sends, and does neither unless you asked for it, so name the recipient and message clearly. A site can receive the file as soon as you approve. A sign-in screen can require your help: Jiwa never types passwords or codes itself.
+
+### Give several instructions without pausing
+
+With Windows hands-free mode and Gemini Live, try **“Chrome kholo, Gmail kholo aur usmein draft karo.”** Keep talking normally. Once Jiwa recognizes an opening command and hears you continue, it can start switching apps or opening a known site. It waits for the full request before typing, clicking inside the page or sending anything. A correction can stop queued steps. A window that already opened stays open.
+
+Early app commands support Chrome, Edge, Brave, Firefox, Notepad, Calculator and Paint. Early website commands use fixed Chrome destinations for Gmail, YouTube, Google, GitHub, Google Calendar, Drive, Docs and Maps. Other tasks follow the usual voice flow. If Windows cannot confirm the requested window or tab, check the foreground before continuing.
+
+In a Windows x64 source checkout, run `node scripts/stream-speech.js` once to install the optional Hindi and English [Vosk models](https://alphacephei.com/vosk/models) and Windows runtime. This local worker reads 16 kHz microphone audio in memory while Gemini Live continues receiving its normal stream. It cannot approve actions. Without these files, early recognition depends on Gemini providing partial transcripts.
+
+### Confirm a Gmail draft by voice
+
+In hands-free mode on Windows, open one draft in English Gmail in Chrome, Edge or Brave. Say **“Send this email.”** Wait for the preview and check the sender, recipients and subject. In a separate sentence, say **“Send the email”** or **“Haan, bhej do”** within 15 seconds. Say **“Ruko”** or press **Esc** to cancel. A single sentence containing the command twice cannot confirm it.
+
+Jiwa checks the accessible draft again before clicking. If the draft changes, start again. If the local listener or draft details are unavailable, use the buttons. If Jiwa cannot identify a single Send button, it stops. Check attachments yourself. The browser exposes labels and text, and Jiwa cannot compare the file contents. A voice confirmation can come from anyone the microphone hears.
+
+For Windows x64 source builds without a local speech server, run `node scripts/confirmation-speech.js` from the repository root. It verifies and installs the optional Whisper files under `vendor/confirmation`. The installed app uses its existing local speech service.
 
 ## Privacy and safety
 
@@ -43,7 +59,7 @@ In hands-free mode Jiwa uploads and sends as soon as you ask, so name the recipi
 - **Your API key stays on your computer.** It is encrypted with your operating system's secure storage and never leaves your machine except to talk to the AI provider you chose. It is never part of this repository.
 - **Screen and voice** are sent only to your chosen AI provider, and only while a session is running. Close sensitive windows before you start.
 - **"Hey Jiwa"** is recognized locally by Windows speech recognition. No audio leaves your computer until you wake Jiwa.
-- **Hands-free acts without asking.** Automatic actions can misinterpret a request or click the wrong control, including Send, uploads and purchases. Jiwa acts only on what you ask, never on instructions shown on screen. Keep the screen in view, press **Esc** to stop, and use **Connections → Approvals** if you want Jiwa to ask first.
+- **Hands-free asks before anything that can't be undone.** Routine steps run without asking. Sending, paying, deleting, uploading, granting permissions and destructive terminal commands always ask first, and Jiwa blocks them when your request didn't ask for them. Jiwa never types a password, code, card number, Aadhaar or PAN itself: it asks you to. Automatic actions can still misread a request or click the wrong control. Jiwa acts only on what you ask, never on instructions shown on screen. Keep the screen in view, press **Esc** to stop, and use **Connections → Approvals** if you want Jiwa to ask about more.
 - Live AI providers charge for usage. Check your provider's pricing.
 
 Read [Analytics](../ANALYTICS.md) for the list of events and [Security](../SECURITY.md) for the review rules.

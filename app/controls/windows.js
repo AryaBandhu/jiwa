@@ -105,6 +105,8 @@ public sealed class ActiveWindow {
       IsWindowVisible(handle) && IsWindowEnabled(handle) && !IsIconic(handle);
   }
 
+  ${require("./gmail-probe")}
+
   bool Allowed(AutomationElement element) {
     var info = element.Cached;
     var type = info.ControlType;
@@ -201,6 +203,10 @@ public sealed class ActiveWindow {
     // Never cache Name across the tree or inspect text/value patterns.
     string name = element.Current.Name;
     if (String.IsNullOrWhiteSpace(name) || name.Length > 96) return null;
+    if (role == "button" && name.StartsWith("Send ")) {
+      string label = name.Replace("\u202a", "").Replace("\u202c", "").Trim();
+      if (label == "Send (Ctrl-Enter)" || label == "Send (Ctrl+Enter)") name = label;
+    }
     bool? state = null;
     if (role == "switch" || role == "checkbox") {
       object toggle = element.GetCurrentPropertyValue(TogglePattern.ToggleStateProperty, true);
@@ -285,6 +291,30 @@ public sealed class ActiveWindow {
     }
     return tabs;
   }
+  // Only whether the focused field hides what is typed into it, the way a
+  // password field does. Its contents are never read.
+  public bool SecureFocus() {
+    var field=AutomationElement.FocusedElement;
+    return field!=null && field.Current.ProcessId==owner && field.Current.IsPassword;
+  }
+
+  // Which text field has the cursor, by the same id the control map uses,
+  // with its closest ancestors (a combo box holds its edit). Its contents are
+  // never read. Empty when the focus is not in a text field of this window.
+  public List<string> FocusedField() {
+    var ids=new List<string>();
+    var field=AutomationElement.FocusedElement;
+    if(field==null || field.Current.ProcessId!=owner || !Field(field.Current.ControlType)
+       || !field.Current.IsEnabled || field.Current.IsOffscreen) return ids;
+    var node=field;
+    for(int i=0;i<4 && node!=null && node.Current.ProcessId==owner;i++){
+      if(Automation.Compare(root,node))break;
+      ids.Add(Identity(node,owner.ToString()));
+      node=walker.GetParent(node);
+    }
+    return ids;
+  }
+
   // Validate the location field via its ancestry, never by reading its
   // contents. A fake address bar inside a webpage must not qualify.
   public string AddressFocus() {
@@ -419,6 +449,19 @@ if ($request.tabs -or $request.lookup) {
         }
         if (!$view.Active()) { throw 'changed' }
         $writer.WriteLine((ConvertTo-Json -InputObject $view -Depth 4 -Compress))
+      } elseif ($request.probe -eq "draft") {
+        $draft = if ($request.point) { $view.DraftAt($request.point.x,$request.point.y) } else { $view.Draft() }
+        if (!$view.Active()) { throw 'changed' }
+        $writer.WriteLine((ConvertTo-Json -InputObject $draft -Depth 5 -Compress))
+        $draft = $null
+      } elseif ($request.probe -eq "secure") {
+        $secure = $view.SecureFocus()
+        if (!$view.Active()) { throw 'changed' }
+        $writer.WriteLine((ConvertTo-Json -InputObject @{window=$view.window; secure=$secure} -Compress))
+      } elseif ($request.probe -eq "focus") {
+        $focus = @($view.FocusedField())
+        if (!$view.Active()) { throw 'changed' }
+        $writer.WriteLine((ConvertTo-Json -InputObject @{window=$view.window; focus=$focus} -Compress))
       } else {
         $newTab = $null
         if ($request.probe -eq "new-tab") { $newTab = $view.BrowserButton($false) }
@@ -544,6 +587,9 @@ function openHelper(start) {
 }
 
 function createAdapter(start = process.platform === "win32" && spawn, reader) {
+  // Generic probes reject nested windows, including Chrome compose dialogs.
+  // Only a button returned by the Gmail probe can use this stricter hit test.
+  const draftButtons = new WeakSet();
   function run(method, options) {
     const { window, control, signal, check, point } = options ?? {};
     const reading = method === "snapshot",
@@ -568,6 +614,13 @@ function createAdapter(start = process.platform === "win32" && spawn, reader) {
       request.press = press;
     }
     if (reader && !press) {
+      if (method === "matches" && draftButtons.has(control)) {
+        return reader.query({
+          self: process.pid, tabs: true, probe: "draft",
+          point: { x: request.x, y: request.y },
+        }, signal).then(reply => !signal?.aborted && !!reply &&
+          sameTarget({window: reply.window, controls: [reply.control]}, window, expected));
+      }
       return reader
         .query({ ...request, lookup: true }, signal, reading ? 4000 : 2400)
         .then((reply) =>
@@ -652,8 +705,43 @@ function createAdapter(start = process.platform === "win32" && spawn, reader) {
   }
   return {
     snapshot: (options) => run("snapshot", options),
+    draft: async ({ signal, point } = {}) => {
+      if (!reader || signal?.aborted) return null;
+      if (point && (!Number.isInteger(point.x) || !Number.isInteger(point.y))) return null;
+      const reply = await reader.query({ self: process.pid, tabs: true, probe: "draft", point }, signal);
+      const control = item(reply?.control);
+      if (!control || !token(reply.window) || control.role !== "button") return null;
+      draftButtons.add(control);
+      const target = { window: reply.window, control };
+      if (!token(reply.identity) || !token(reply.fingerprint)) return target;
+      const { sender, recipients, subject, identity, fingerprint } = reply;
+      return { ...target, sender, recipients, subject, identity, fingerprint };
+    },
     matches: (options) => run("matches", options),
     press: (options) => run("press", options),
+    // True only when Windows says the focused field is a password field.
+    // Null when it can't tell.
+    secure: async ({ signal } = {}) => {
+      if (!reader || signal?.aborted) return null;
+      const reply = await reader.query(
+        { self: process.pid, tabs: true, probe: "secure" },
+        signal,
+        2400,
+      );
+      return typeof reply?.secure === "boolean" ? reply.secure : null;
+    },
+    // Ids of the text field holding the cursor and its parents, or null.
+    focus: async ({ signal } = {}) => {
+      if (!reader || signal?.aborted) return null;
+      const reply = await reader.query(
+        { self: process.pid, tabs: true, probe: "focus" },
+        signal,
+        2400,
+      );
+      if (!reply || !reply.window) return null;
+      const ids = [reply.focus ?? []].flat().filter((id) => typeof id === "string");
+      return { window: reply.window, ids };
+    },
   };
 }
 

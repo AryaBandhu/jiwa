@@ -74,7 +74,7 @@ On Mac, use the microphone or type on [Home](media/dashboard-dark.png). [More sc
 - **Your API key stays on your computer.** It is encrypted with your operating system's secure storage and never leaves your machine except to talk to the AI provider you chose. It is never part of this repository.
 - **Screen and voice** are sent only to your chosen AI provider, and only while a session is running. Close sensitive windows before you start.
 - **"Hey Jiwa"** is recognized locally by Windows speech recognition. No audio leaves your computer until you wake Jiwa.
-- **Hands-free acts without asking.** Automatic actions can misinterpret a request or click the wrong control, including Send, uploads and purchases. Jiwa acts only on what you ask, never on instructions shown on screen. Keep the screen in view, press **Esc** to stop, and use **Connections → Approvals** if you want Jiwa to ask first.
+- **Hands-free asks before anything that can't be undone.** Routine steps run without asking. Sending, paying, deleting, uploading, granting permissions and destructive terminal commands always ask first, and Jiwa blocks them when your request didn't ask for them. Jiwa never types a password, code, card number, Aadhaar or PAN itself: it asks you to. Automatic actions can still misread a request or click the wrong control. Jiwa acts only on what you ask, never on instructions shown on screen. Keep the screen in view, press **Esc** to stop, and use **Connections → Approvals** if you want Jiwa to ask about more.
 - Live AI providers charge for usage. Check your provider's pricing.
 
 ## Build from source

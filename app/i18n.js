@@ -470,10 +470,10 @@ const korean = {
   "Slower. You approve each step.": "더 느립니다. 단계마다 승인합니다.",
   "Hands-free": "핸즈프리",
   "Clicks and typing": "클릭과 입력",
-  "Jiwa never asks. Everything you request runs automatically, and it fixes its own mistakes.":
-    "Jiwa는 묻지 않습니다. 요청한 모든 작업을 자동으로 실행하고 실수도 스스로 고칩니다.",
-  "A wrong click could send, buy or delete something. Stop still works at any time.":
-    "잘못 클릭하면 전송, 구매 또는 삭제될 수 있습니다. 언제든지 중지할 수 있습니다.",
+  "Routine steps run without asking. Jiwa asks before it sends, pays, deletes or uploads, and never does those unless you asked.":
+    "일상적인 단계는 묻지 않고 실행합니다. 보내기, 결제, 삭제, 업로드 전에는 먼저 묻고, 요청하지 않았다면 하지 않습니다.",
+  "Anything that can't be undone still asks first. Stop works at any time.":
+    "되돌릴 수 없는 작업은 여전히 먼저 묻습니다. 언제든지 중지할 수 있습니다.",
   "You can always say or press Stop.":
     "언제든지 ‘중지’라고 말하거나 누를 수 있습니다.",
   "The test stays on {computer}.": "테스트는 {computer}에서만 이루어집니다.",
@@ -1187,10 +1187,10 @@ const simplifiedChinese = {
   "Slower. You approve each step.": "较慢。每一步都由你批准。",
   "Hands-free": "免手动操作",
   "Clicks and typing": "点按和输入操作",
-  "Jiwa never asks. Everything you request runs automatically, and it fixes its own mistakes.":
-    "Jiwa 不会请求确认。你要求的所有操作都会自动执行，出错时也会自行纠正。",
-  "A wrong click could send, buy or delete something. Stop still works at any time.":
-    "误点可能会发送、购买或删除内容。你仍可随时停止。",
+  "Routine steps run without asking. Jiwa asks before it sends, pays, deletes or uploads, and never does those unless you asked.":
+    "日常步骤无需确认即可执行。发送、付款、删除或上传前，Jiwa 会先询问；你没有要求的，绝不执行。",
+  "Anything that can't be undone still asks first. Stop works at any time.":
+    "无法撤销的操作仍会先询问你。你随时可以停止。",
   "You can always say or press Stop.": "你随时可以说“停止”或按停止。",
   "The test stays on {computer}.": "测试只在{computer}上进行。",
   "Test everything": "全部测试",
@@ -1954,10 +1954,10 @@ const traditionalChinese = {
   "Slower. You approve each step.": "較慢。每一步都由你核准。",
   "Hands-free": "免手動操作",
   "Clicks and typing": "點按和輸入操作",
-  "Jiwa never asks. Everything you request runs automatically, and it fixes its own mistakes.":
-    "Jiwa 不會請你確認。你要求的所有操作都會自動執行，出錯時也會自行修正。",
-  "A wrong click could send, buy or delete something. Stop still works at any time.":
-    "誤按可能會傳送、購買或刪除內容。你仍可隨時停止。",
+  "Routine steps run without asking. Jiwa asks before it sends, pays, deletes or uploads, and never does those unless you asked.":
+    "日常步驟無需確認即可執行。傳送、付款、刪除或上傳前，Jiwa 會先詢問；你沒有要求的，絕不執行。",
+  "Anything that can't be undone still asks first. Stop works at any time.":
+    "無法復原的操作仍會先詢問你。你隨時可以停止。",
   "You can always say or press Stop.": "你隨時可以說「停止」或按停止。",
   "The test stays on {computer}.": "測試只在{computer}上進行。",
   "Test everything": "全部測試",
