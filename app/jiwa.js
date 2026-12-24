@@ -602,6 +602,9 @@ function start(adapter) {
         "forgetMemory",
         "shareDesktop",
         "chatAudio",
+        "deepseekAudio",
+        "deepseekMode",
+        "shareControls",
         "micDevice",
       ].includes(op)
     ) {

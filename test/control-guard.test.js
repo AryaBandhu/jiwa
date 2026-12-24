@@ -56,6 +56,53 @@ function setup({
   return { guard, events };
 }
 
+test("approval tolerates one unavailable read but never a replacement window", async () => {
+  for (const first of [null, { window: "other", controls: [] }]) {
+    let reads = 0;
+    const { guard } = setup({ snapshot: () => ++reads === 1 ? first : view(button) });
+    guard.activeWindow = () => 7;
+    assert.equal(await guard.inWindow("private-window"), first === null);
+    assert.equal(reads, first === null ? 2 : 1);
+  }
+});
+
+test("a Send key reviews the fully painted draft and refuses a post-approval change", async () => {
+  for (const changed of [false, true]) {
+    const { guard } = setup({
+      screen: ["complete draft", changed ? "different draft" : "complete draft"],
+      allow: ({ frame }) => {
+        assert.equal(frame, "complete draft");
+        return true;
+      },
+    });
+    guard.observation = { frame: "partial draft", window: null, map: null };
+    const pending = guard.before({ action: "press", text: "primary+enter", effect: "send" }, noop);
+    if (changed) await assert.rejects(pending, /target changed/);
+    else assert.equal((await pending).reviewed, true);
+  }
+});
+
+test("approved keyboard sends require a new receipt in the same window even without a cached map", async () => {
+  const receipt = { ...button, name: "View sent message", role: "link", id: "receipt" };
+  for (const scenario of ["new", "old", "other", "none"]) {
+    let sent = false;
+    const { guard } = setup({
+      snapshot: () => {
+        if (scenario === "old" || (sent && scenario === "new")) return view(receipt);
+        if (sent && scenario === "other") return { window: "elsewhere", controls: [receipt] };
+        return view(button);
+      },
+    });
+    guard.observation = { frame: "before", window: null, map: null };
+    const step = { action: "press", text: "primary+enter", effect: "send" };
+    await guard.before(step, noop);
+    sent = true;
+    const output = await guard.after(step, false);
+    assert.equal(guard.unverified, scenario !== "new", scenario);
+    assert.match(output, scenario === "new" ? /^Message sent/ : /Do not repeat/);
+  }
+});
+
 test("only named, in-bounds controls are eligible and native identities stay private", () => {
   const list = controlMap(
     view(

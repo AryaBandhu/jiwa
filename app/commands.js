@@ -519,10 +519,39 @@ const tool = {
     },
   },
 };
-function validate(steps) {
+function validate(steps, desktopTools = false) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
     throw Error(`Expected 1–${maxSteps} actions`);
   for (const s of steps) {
+    // Only the extended desktop schema can request these native operations.
+    // Never accept a URL, picker state or a model-supplied launch command.
+    if (
+      desktopTools === true &&
+      ["win32", "darwin"].includes(process.platform) &&
+      ["new_tab", "minimize_all"].includes(s?.action)
+    ) {
+      if (
+        s.destination != null ||
+        s.task != null ||
+        (s.effect && s.effect !== "none")
+      )
+        throw Error("Invalid desktop action");
+      if (s.action === "new_tab") {
+        const browser = s.text?.toLowerCase?.() ?? s.browser;
+        if (
+          browser != null &&
+          (!["chrome", "edge", "brave", "firefox", "safari"].includes(
+            browser,
+          ) ||
+            (browser === "safari" && process.platform !== "darwin"))
+        )
+          throw Error("Invalid browser tab target");
+        if (browser) s.browser = browser;
+        delete s.text;
+      } else if (s.text != null || s.browser != null)
+        throw Error("Invalid window target");
+      continue;
+    }
     if (s?.action === "left_click") s.action = "click";
     // Ctrl+F4 is a document/tab command. Only the guarded browser action
     // may handle it, never the general-purpose key driver.

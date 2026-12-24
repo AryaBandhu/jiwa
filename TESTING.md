@@ -27,6 +27,7 @@ The tests stop if another application takes over the target.
 ```powershell
 node scripts/start.js scripts/check-gemini-pause.js
 node scripts/start.js scripts/check-command-chain.js
+node scripts/start.js scripts/check-deepseek.js
 node scripts/start.js scripts/check-gemini-pause.js --actions
 node scripts/start.js scripts/check-gemini-pause.js --tabs
 node scripts/start.js scripts/check-gemini-pause.js --snap
@@ -57,6 +58,14 @@ temporary profile. The Gemini check covers connection failure, silent input,
 switching to a headset with audio on the right channel, and releasing the mic.
 To test a Windows build, pass its `win-unpacked/resources/app.asar` path
 after `check-gemini-mic.js`.
+
+## DeepSeek
+
+Run `node --test test/deepseek.test.js test/deepseek-desktop.test.js` for offline API, speech, planning and input checks. The 100 workflow combinations use simulated model outputs and desktop callbacks. They measure dispatch behavior only.
+
+On Windows, `node scripts/start.js scripts/check-deepseek.js` opens an isolated dashboard, checks the settings and uses temporary windows for native snap and minimize. It blocks external requests and uses no personal API key, microphone or screen recording. Pass an optional path to a Windows build's `resources/app.asar` to run the check against packaged code.
+
+For an optional paid end-to-end check, use a test account and a clean screen. Compare Auto, Fast and Plan with the same task. Record the actual window state, wrong clicks, completion time and cost. Try interrupting with Esc and changing a target before a click. A missing confirmation must never lead to a repeated submission.
 
 ## Optional live voice tests
 

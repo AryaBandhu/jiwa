@@ -192,10 +192,14 @@ function paint(d) {
           ? "Current shortcut · " + d.shortcut
           : "Use Floating bar in the sidebar.");
   $("desktopCard").hidden = d.provider === "minicpm";
+  $("deepseekCard").hidden = d.provider !== "deepseek";
+  $("deepseekMode").value = d.deepseekMode || "auto";
+  $("deepseekMode").disabled = !!d.active;
   $("pointerCard").hidden = d.smartMouse === undefined;
   for (const id of [
     "spaceShortcuts",
     "shareDesktop",
+    "shareControls",
     "smartMouse",
     "rememberChats",
   ]) {
@@ -228,6 +232,7 @@ function paint(d) {
     api: "OpenAI Realtime",
     openai: "OpenAI",
     chatgpt: "ChatGPT via Codex",
+    deepseek: "DeepSeek Flash",
     google: "Google Gemini",
     routerlive: "Gemini via OpenRouter",
     custom: "Custom endpoint",
@@ -239,7 +244,9 @@ function paint(d) {
     ? (d.model || "Default model") +
       " · " +
       (d.direct
-        ? "Direct voice available"
+        ? d.deepseekAudio
+          ? "DeepSeek voice transcription"
+          : "Direct voice available"
         : "Text and screenshots · Local dictation")
     : "No API key required for built-in commands.";
   $("hotkey").textContent = d.shortcut || "Use the sidebar";
@@ -289,6 +296,9 @@ function paint(d) {
     ? "Stop listening and finish the current task first."
     : "";
   $("chatAudioOption").hidden = d.provider !== "chatgpt";
+  $("deepseekAudioOption").hidden = d.provider !== "deepseek";
+  $("deepseekAudio").disabled = occupied;
+  $("deepseekAudio").checked = !!d.deepseekAudio;
   $("chatAudio").disabled = occupied;
   $("chatAudio").checked = !!d.chatAudio;
   $("chatAudioHint").textContent =
@@ -411,6 +421,13 @@ async function action(op, data) {
   }
 }
 pilot.watch(paint);
+for (const id of ["deepseekAudio", "deepseekMode"])
+  $(id).onchange = async () => {
+    if (
+      !(await action(id, id === "deepseekAudio" ? $(id).checked : $(id).value))
+    )
+      await action("state");
+  };
 $("chatAudio").onchange = async () => {
   if (!(await action("chatAudio", $("chatAudio").checked)))
     await action("state");
@@ -480,6 +497,7 @@ $("forgetMemory").onclick = async () => {
 for (const id of [
   "spaceShortcuts",
   "shareDesktop",
+  "shareControls",
   "smartMouse",
   "rememberChats",
 ])

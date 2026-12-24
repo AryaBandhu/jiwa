@@ -79,11 +79,7 @@ async function* events(body, signal) {
 }
 
 function appendTool(call, part) {
-  if (
-    !object(part) ||
-    (part.index !== undefined && part.index !== 0) ||
-    (part.type != null && part.type !== "function")
-  )
+  if (!object(part) || (part.type != null && part.type !== "function"))
     throw Error("Unsupported tool request.");
   if (part.id != null) {
     if (typeof part.id !== "string" || (call.id && call.id !== part.id))
@@ -101,7 +97,13 @@ function appendTool(call, part) {
   if (part.extra_content != null) call.extra_content = part.extra_content;
 }
 
-async function readMessage(response, signal, onText, label = "the model") {
+async function readMessage(
+  response,
+  signal,
+  onText,
+  label = "the model",
+  maxCalls = 1,
+) {
   const type = response.headers?.get?.("content-type") ?? "";
   if (!/^\s*text\/event-stream\s*(?:;|$)/i.test(type)) {
     signal?.throwIfAborted();
@@ -139,7 +141,8 @@ async function readMessage(response, signal, onText, label = "the model") {
   }
 
   const message = { role: "assistant", content: null };
-  let call, generation;
+  const calls = [];
+  let generation;
   for await (const chunk of events(response.body, signal)) {
     signal?.throwIfAborted();
     if (chunk?.error != null || chunk?.type === "error")
@@ -181,15 +184,28 @@ async function readMessage(response, signal, onText, label = "the model") {
         message.reasoning_details.push(detail);
     }
     if (delta.tool_calls != null) {
-      if (!Array.isArray(delta.tool_calls) || delta.tool_calls.length > 1)
+      if (
+        !Array.isArray(delta.tool_calls) ||
+        delta.tool_calls.length > maxCalls
+      )
         throw Error("Unsupported tool request.");
-      if (delta.tool_calls.length) {
-        call ??= {
+      for (const part of delta.tool_calls) {
+        // A single call sometimes has no index. Once there are siblings
+        // every fragment must be unambiguously addressed.
+        const index =
+          part?.index === undefined &&
+          calls.length < 2 &&
+          delta.tool_calls.length === 1
+            ? 0
+            : part?.index;
+        if (!Number.isInteger(index) || index < 0 || index >= maxCalls)
+          throw Error("Unsupported tool request.");
+        const call = (calls[index] ??= {
           id: "",
           type: "function",
           function: { name: "", arguments: "" },
-        };
-        appendTool(call, delta.tool_calls[0]);
+        });
+        appendTool(call, part);
       }
     }
     if (delta.content) onText?.(message.content);
@@ -198,15 +214,17 @@ async function readMessage(response, signal, onText, label = "the model") {
     // Even valid JSON may be followed by another tool, an error, or more
     // arguments. Only an explicit, matching finish reason commits the choice.
     if (choice.finish_reason == null) continue;
-    if (call) {
-      if (
-        choice.finish_reason !== "tool_calls" ||
-        !call.id.trim() ||
-        !call.function.name.trim() ||
-        !object(parse(call.function.arguments))
-      )
-        throw Error("Unsupported tool request.");
-      message.tool_calls = [call];
+    if (calls.length) {
+      for (const call of calls) {
+        if (
+          choice.finish_reason !== "tool_calls" ||
+          !call?.id.trim() ||
+          !call.function.name.trim() ||
+          !object(parse(call.function.arguments))
+        )
+          throw Error("Unsupported tool request.");
+      }
+      message.tool_calls = calls;
     } else if (choice.finish_reason !== "stop") invalid();
     return message;
   }

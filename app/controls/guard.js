@@ -211,8 +211,36 @@ class Guard {
         item.target.window === window &&
         !!(await this.access.run("matches", item.target))
       );
-    await this.map();
-    return (await this.looked) === window;
+    // A busy accessibility helper can return no snapshot while the
+    // approval panel is closing. Retry the read only, never the input.
+    const active = this.activeWindow();
+    const { signal } = this;
+    for (const wait of [0, 100]) {
+      if (wait) await this.delay(wait);
+      signal.throwIfAborted();
+      if (active && this.activeWindow() !== active) return false;
+      const snapshot = await this.access.run("snapshot");
+      signal.throwIfAborted();
+      if (active && this.activeWindow() !== active) return false;
+      if (snapshot?.window) return snapshot.window === window;
+      if (!active) return false;
+    }
+    return false;
+  }
+  // A null result can mean the Windows reader was busy. Never retry a
+  // positive mismatch, change the approved coordinates or send another click.
+  async matchesDraft(email, point) {
+    const { signal } = this;
+    for (const wait of [0, 100]) {
+      if (wait) await this.delay(wait);
+      signal.throwIfAborted();
+      if (!email.current()) return false;
+      const draft = await this.access.run("draft", point ? { point } : undefined);
+      signal.throwIfAborted();
+      if (!email.current()) return false;
+      if (draft != null) return sameDraft(email.draft, draft);
+    }
+    return false;
   }
   map() {
     const bounds = this.bounds();
@@ -289,10 +317,33 @@ class Guard {
     const controls = await current.map;
     return this.observation === current ? hints(controls) : "";
   }
+  // Reuse the current screen's control map. Never expose a native ID, field
+  // value or title to a tool. A stale/ambiguous lookup has no usable result.
+  async inspectControl(name, signal) {
+    const observation = this.observation;
+    if (!observation?.map) return;
+    const items = await observation.map;
+    signal.throwIfAborted();
+    if (
+      this.observation !== observation ||
+      (observation.window && this.activeWindow() !== observation.window)
+    )
+      return;
+    const item = findLabel(items, { label: name });
+    if (!item || hit(items, item.x, item.y) !== item) return;
+    const { role, x, y } = item;
+    const selected = item.target.control.selected;
+    return {
+      role,
+      x,
+      y,
+      ...(typeof selected === "boolean" ? { selected } : {}),
+    };
+  }
   // Put a model's click on the control it named, or on the middle of the
   // control it already hit. Uses the same local accessibility read as the
   // review, so nothing more leaves the computer.
-  async aim(step) {
+  async aim(step, strict = false) {
     const { signal, observation } = this;
     if (observation?.window && this.activeWindow() !== observation.window)
       stale();
@@ -314,7 +365,7 @@ class Guard {
       if (observation?.window && this.activeWindow() !== observation.window)
         stale();
       const item = findLabel(items, { label: step.target });
-      if (!item)
+      if (!item || (strict && hit(items, item.x, item.y) !== item))
         throw new Changed(
           "No unique control with that name. Check the screen.",
         );
@@ -338,6 +389,31 @@ class Guard {
     }
     signal.throwIfAborted();
     const found = aim(items, step, bounds);
+    if (strict && step.target && items.length) {
+      if (
+        this.observation !== observation ||
+        (observation.window && this.activeWindow() !== observation.window)
+      )
+        stale();
+      const exact = findLabel(items, { label: step.target });
+      const at = hit(items, step.x, step.y);
+      const named = items.filter(
+        (item) => nameScore(item.name, step.target) === 3,
+      );
+      // Never silently turn a near miss into an unrelated button click.
+      // Equal labels need a unique direct hit. An explicit label without
+      // coordinates is resolved independently on the next observation.
+      if (
+        (exact && found?.item !== exact) ||
+        (named.length > 1 && (!at || at !== found?.item)) ||
+        (found &&
+          (!found.named || hit(items, found.x, found.y) !== found.item)) ||
+        (!found && named.length)
+      )
+        throw new Changed(
+          "The control does not uniquely match the requested position.",
+        );
+    }
     if (
       this.reviewMode() === "never" &&
       step.target &&
@@ -460,7 +536,7 @@ class Guard {
       secureField = this.access.run?.("secure");
     }
     await check();
-    const frame = observation?.frame ?? (await this.read());
+    let frame = observation?.frame ?? (await this.read());
     signal.throwIfAborted();
     if (!frame) stale();
     if ((await secureField) === true) {
@@ -487,7 +563,12 @@ class Guard {
     const independent = { ...step, effect: "none" };
     let ask = false;
     let go = false;
-    for (const risk of risks) {
+    // Report a blocked control or key before a conflicting model-supplied
+    // effect. Every risk still has to pass before we can dispatch input.
+    const checks = risks.length > 1 && risks.includes(step.effect)
+      ? [...risks.filter((risk) => risk !== step.effect), step.effect]
+      : risks;
+    for (const risk of checks) {
       const lasting = consequence(independent, risk, { command });
       if (!lasting) continue;
       const verdict = decide(lasting, request, {
@@ -512,6 +593,18 @@ class Guard {
       const typed = this.typed;
       const words = await this.written(app, item);
       signal.throwIfAborted();
+      // after(type) can capture a partial paint of the draft. For a later
+      // Send key, bind approval to the current frame in the original window.
+      // Never refresh an already approved frame or move a click target.
+      if (step.action === "press" && risks.includes("send") && observation) {
+        if (observation.window && this.activeWindow() !== observation.window) stale();
+        frame = await this.read();
+        signal.throwIfAborted();
+        if (!frame || observation !== this.observation ||
+            (observation.window && this.activeWindow() !== observation.window)) stale();
+        await check();
+        signal.throwIfAborted();
+      }
       const proposal = {
         step,
         ...(draft && { email: draft }),
@@ -536,12 +629,24 @@ class Guard {
       if (words && !(await this.inWindow(await typed.window, item)))
         stale(true);
       signal.throwIfAborted();
+      // A keyboard submission can follow a type step with no control map.
+      // A Gmail preview contains only its Send button. Record existing
+      // receipts before dispatch so neither can claim an older success.
+      if (risks.includes("send") && this.observation) {
+        const baseline = this.observation;
+        const items = await this.map();
+        signal.throwIfAborted();
+        if (baseline !== this.observation ||
+            (baseline.window && this.activeWindow() !== baseline.window) ||
+            (draft && items.length && items[0].target.window !== draft.window))
+          stale(true);
+        baseline.submission = { step, goal: expectation({ effect: "send" }, baseline, items) };
+      }
       // A native Send control and a matching full draft replace the pixel
       // comparison only for this one reviewed click. Animations elsewhere
       // are irrelevant. Recheck again at the pointer before dispatch.
       if (draft) {
-        if (!usePointer || !email.current() ||
-            !sameDraft(draft, await this.access.run("draft"))) stale(true);
+        if (!usePointer || !(await this.matchesDraft(email))) stale(true);
         signal.throwIfAborted();
         return { frame, target: item.target, reviewed, email };
       }
@@ -662,8 +767,7 @@ class Guard {
     const window = this.observation?.window;
     if (window && this.activeWindow() !== window) stale(reviewed);
     if (email) {
-      if (!reviewed || !point || !target || !email.current() ||
-          !sameDraft(email.draft, await this.access.run("draft", { point }))) stale(true);
+      if (!reviewed || !point || !target || !(await this.matchesDraft(email, point))) stale(true);
       signal.throwIfAborted();
       // The point and the entire draft were checked in one native read.
       if (!email.current()) stale(true);
@@ -727,9 +831,10 @@ class Guard {
     const unchanged = (frame) =>
       frame === observation.frame ||
       (local && this.patchMatches(observation.frame, frame, step));
-    const goal =
-      (local || step.effect === "send") &&
-      expectation(step, observation, (await observation.map) || []);
+    const goal = observation.submission?.step === step
+      ? observation.submission.goal
+      : (local || step.effect === "send") &&
+        expectation(step, observation, (await observation.map) || []);
     // A focused empty field often looks identical. Check the control first
     // and capture the next baseline once, without polling for pixel changes.
     const field = goal?.kind === "focus";
@@ -768,6 +873,12 @@ class Guard {
     // Another complete call can arrive in this same model response.
     // Keep its baseline, but never reuse the previous control identities.
     this.observation = { frame, map: null, window: this.activeWindow() };
+    if (goal?.kind === "submission") {
+      return same
+        ? "Send unconfirmed. Check Sent before continuing. Do not repeat this input." +
+          (more ? " Remaining actions were skipped." : "")
+        : "Message sent. A new confirmation appeared in the original window.";
+    }
     if (labelChanged) return renamed;
     return this.unverified
       ? (local ? uncertainClick : uncertain) +

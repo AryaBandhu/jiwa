@@ -24,7 +24,15 @@ function show() {
   document.title = "Jiwa compose test | " + (sent ? "SENT" : "draft") + " | " +
     encodeURIComponent(body.value).slice(0, 300);
 }
-function send() { sent = true; show(); }
+function send() {
+  if (sent) { document.title = "Jiwa compose test | DUPLICATE |"; return; }
+  sent = true;
+  show();
+  const receipt = document.createElement("a");
+  receipt.href = "#sent";
+  receipt.textContent = "View sent message";
+  document.getElementById("send").replaceWith(receipt);
+}
 body.addEventListener("input", show);
 document.getElementById("send").onclick = send;
 addEventListener("keydown", (e) => {
@@ -134,12 +142,10 @@ module.exports = (dir) => {
       });
       let start = performance.now();
       await call("write", [{ action: "type", text: body }]);
-      console.log("  in front before typing: " + JSON.stringify(title()));
       const typed = await until(() => state().body === body, 8000);
-      console.log("  in front after: " + JSON.stringify(title()) + ", type calls " + typedCalls);
       report(
         "the body is written",
-        typed,
+        typed && typedCalls > 0,
         `${Math.round(performance.now() - start)} ms, got ${JSON.stringify(state().body)}`,
       );
       console.log("  Jiwa told the model: " + String(outcomes.at(-1)).slice(0, 160));
@@ -194,6 +200,7 @@ module.exports = (dir) => {
         `${Math.round(performance.now() - start)} ms · ` +
           String(outcomes.at(-1)).slice(0, 120),
       );
+      report("Jiwa saw the new receipt", sent && /^Message sent\b/.test(outcomes.at(-1)));
     } finally {
       if (ours()) post(driver.active(), 16, 0, 0);
     }

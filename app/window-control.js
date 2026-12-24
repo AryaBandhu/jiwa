@@ -180,6 +180,56 @@ async function dragToEdge({
   }
   return true;
 }
+// A background request must never activate a window, simulate a mouse drag,
+// restore a minimized app or pick one of several matching windows.
+async function backgroundWindow(op, window, check, delay = wait) {
+  const ensure = async () => {
+    await check();
+    if (!window.valid())
+      throw Error("Background window or foreground changed.");
+  };
+  await ensure();
+  if (op === "minimize_window") {
+    if (!window.minimized()) {
+      if (!window.minimize())
+        throw Error("Windows blocked background minimize.");
+      for (let i = 0; i < 10 && !window.minimized(); i++) {
+        await delay(60);
+        await ensure();
+      }
+    }
+    await ensure();
+    if (!window.minimized())
+      throw Error("Could not verify background minimize.");
+    return "Window minimized in the background";
+  }
+  if (
+    !["snap_left", "snap_right"].includes(op) ||
+    window.minimized() ||
+    window.maximized()
+  )
+    throw Error("Background positioning needs a normal, visible app window.");
+  const work = window.work();
+  let target = placement(op, work);
+  for (let pass = 0; pass < 2; pass++) {
+    await ensure();
+    if (window.minimized() || window.maximized() || !window.place(target))
+      break;
+    await delay(80);
+    await ensure();
+    const actual = window.read();
+    target = fittedPlacement(op, work, actual);
+    if (
+      atPlacement(actual, target) &&
+      !window.minimized() &&
+      !window.maximized()
+    )
+      return op === "snap_left"
+        ? "Background window on the left"
+        : "Background window on the right";
+  }
+  throw Error("Could not verify the background window position.");
+}
 function windowsBackend() {
   const user = require("koffi").load("user32.dll");
   const active = user.func("void *GetForegroundWindow()");
@@ -399,7 +449,35 @@ function windowsBackend() {
       },
     };
   }
-  return (app, op, area) => {
+  return (app, op, area, background = false) => {
+    if (background) {
+      const front = active();
+      const candidates = matchingWindows(app);
+      const h = candidates[0];
+      if (!front || app === "active" || candidates.length !== 1 || front === h)
+        throw Error("Choose one uniquely named background app.");
+      const boundPid = pid(h);
+      return (check) =>
+        backgroundWindow(
+          op,
+          {
+            valid: () =>
+              boundPid &&
+              pid(h) === boundPid &&
+              active() === front &&
+              matches(h, app),
+            minimized: () => !!iconic(h),
+            maximized: () => !!zoomed(h),
+            // SW_SHOWMINNOACTIVE and SWP_NOZORDER | SWP_NOACTIVATE.
+            minimize: () => show(h, 7),
+            work: () => display(h, area).work,
+            read: () => read(h),
+            place: (box) =>
+              place(h, null, box.x, box.y, box.width, box.height, 0x0014),
+          },
+          check,
+        );
+    }
     if (op === "minimize_all") {
       const scope = area;
       const seen = new Set(),
@@ -576,12 +654,19 @@ async function layoutWindow(name, platform = process.platform, group = false) {
   }
   throw Error("Choose a supported desktop app.");
 }
-function planWindow(app, op, area, platform = process.platform) {
+function planWindow(
+  app,
+  op,
+  area,
+  platform = process.platform,
+  background = false,
+) {
   app = windowTarget(app, platform);
   if (!app || !operations.includes(op))
     throw Error("Unsupported window command");
   if (platform === "win32")
-    return (windows ??= windowsBackend())(app, op, area);
+    return (windows ??= windowsBackend())(app, op, area, background);
+  if (background) throw Error("Background window control requires Windows.");
   if (platform !== "darwin")
     throw Error("Window commands require Windows or macOS.");
   return async (check) => {
@@ -639,6 +724,7 @@ function planWindow(app, op, area, platform = process.platform) {
   };
 }
 module.exports = {
+  backgroundWindow,
   minimizeAll,
   visibleWindows,
   layoutWindow,

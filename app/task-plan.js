@@ -140,6 +140,36 @@ function planRequest(input, platform = process.platform) {
     /^(?:type|write|dictate|likho|लिखो) |["“”\n]/u.test(text)
   )
     return;
+  // A background window request can be satisfied without a frame or a
+  // network call. Never strip this qualifier from general desktop input.
+  if (
+    platform === "win32" &&
+    /\bin (?:the )?background\b|\bbackground (?:me|mein|mai)\b|बैकग्राउंड में|\bwithout (?:changing|taking|stealing) focus\b/u.test(
+      text,
+    )
+  ) {
+    const parts = text
+      .replace(
+        /\bin (?:the )?background\b|\bbackground (?:me|mein|mai)\b|बैकग्राउंड में|\bwithout (?:changing|taking|stealing) focus\b/gu,
+        " ",
+      )
+      .replace(/\s+/g, " ")
+      .replace(/^[, ]+|[, ]+$/g, "")
+      .split(join);
+    const steps = parts.map((part) => local(part.trim(), "auto", platform));
+    if (
+      steps.every(
+        (step) =>
+          ["minimize_window", "snap_left", "snap_right"].includes(
+            step?.action,
+          ) && step.text !== "active",
+      )
+    )
+      return build(
+        steps.map((step) => ({ kind: "local", step, background: true })),
+      );
+    return;
+  }
   const scope = tabContext(text);
   const tab = scope && tabTask(text, platform, scope);
   if (tab) return tab;
@@ -262,7 +292,7 @@ function heading(task) {
 function uncertain(message) {
   return (
     !message ||
-    /[?]|couldn't|could not|no visible|^paused|^cancelled|^stopped at|^incomplete|^name a different|^the target moved|instead of|not confirmed|unverified/i.test(
+    /[?]|couldn't|could not|no visible|^paused|^cancelled|^stopped at|^incomplete|^name a different|^the target moved|instead of|not confirmed|unconfirmed|unverified/i.test(
       message,
     )
   );

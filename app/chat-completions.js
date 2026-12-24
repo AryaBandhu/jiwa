@@ -95,7 +95,11 @@ class ChatCompletions {
     try {
       if (audio && this.speech.recognize) {
         this.arm();
-        this.status("Transcribing locally…");
+        this.status(
+          this.speech.cloud
+            ? "Transcribing with DeepSeek…"
+            : "Transcribing locally…",
+        );
         text = await this.speech.transcript(audio, turn.signal, pending);
         if (turn.signal.aborted) return;
         if (!text) return noTranscript(this);
@@ -131,9 +135,16 @@ class ChatCompletions {
       }
       const dialogue =
         !audio && conversation(text, this.history, this.preferences);
+      const task =
+        dialogue || audio ? undefined : this.createTask?.(text, turn.signal);
       const messages = dialogue || [
-        { role: "system", content: instructions + "\n" + this.preferences },
-        ...this.history,
+        {
+          role: "system",
+          content: [instructions, this.preferences, task?.instructions]
+            .filter(Boolean)
+            .join("\n"),
+        },
+        ...(task ? task.context(this.history) : this.history),
       ];
       const prompt = audio
         ? {
@@ -142,24 +153,37 @@ class ChatCompletions {
           }
         : { type: "text", text };
       const seen = new Set();
-      for (let i = 0; i < 20; i++) {
+      const rounds = task?.rounds ?? 20;
+      for (let i = 0; i < rounds; i++) {
         this.arm();
         if (!dialogue) {
           this.status("Looking…");
           const url = await this.frame();
           if (turn.signal.aborted) return;
+          if (task && !url)
+            return this.done("Incomplete · No current screen.", "note");
+          if (task && !task.observe(url))
+            return this.done(
+              "No visible change. I couldn't confirm the last action.",
+              "note",
+            );
           const hint = this.observe && (await this.observe(url));
           if (turn.signal.aborted) return;
           const content = [
             i
-              ? { type: "text", text: "Updated screen after your actions." }
+              ? {
+                  type: "text",
+                  text:
+                    task?.nextPrompt ?? "Updated screen after your actions.",
+                }
               : prompt,
             ...(hint ? [{ type: "text", text: hint }] : []),
             { type: "image_url", image_url: { url } },
           ];
           messages.push({ role: "user", content });
         }
-        this.status("Thinking…");
+        this.status(task?.status(i) ?? "Thinking…");
+        if (task?.long && i) this.taskStatus?.(task.count);
         const requestSignal = AbortSignal.any([
           turn.signal,
           AbortSignal.timeout(90000),
@@ -173,7 +197,7 @@ class ChatCompletions {
             "Content-Type": "application/json",
             ...this.constructor.headers,
           },
-          body: JSON.stringify(this.payload(messages, dialogue)),
+          body: JSON.stringify(this.payload(messages, dialogue, task)),
         }).catch((e) => {
           throw Error(this.failure(e));
         });
@@ -190,7 +214,7 @@ class ChatCompletions {
           res,
           requestSignal,
           (partial) => {
-            if (!turn.signal.aborted) this.status(partial);
+            if (!task && !turn.signal.aborted) this.status(partial);
           },
           label,
         );
@@ -199,11 +223,20 @@ class ChatCompletions {
         if (!message.tool_calls?.length) {
           if (typeof message.content !== "string" || !message.content.trim())
             throw Error("No answer from this model.");
+          if (task) {
+            const answer = task.finish(message.content);
+            if (answer.retry) {
+              messages.at(-1).content.splice(1);
+              messages.push(message);
+              continue;
+            }
+            if (answer.note) return this.done(answer.note, "note");
+          }
           this.history = [
             ...this.history,
             { role: "user", content: text || "Previous spoken request" },
             { role: "assistant", content: message.content },
-          ].slice(-8);
+          ].slice(task ? -16 : -8);
           let answer = message.content;
           if (!dialogue && desktopAsText(answer)) {
             const hint =
@@ -212,6 +245,18 @@ class ChatCompletions {
           }
           this.done(answer);
           return;
+        }
+        if (task) {
+          // Reserve the final observation for verification, never dispatch
+          // an action when no further screen can be inspected.
+          if (i === rounds - 1)
+            return this.done("Incomplete · Reached the task limit.", "note");
+          const results = await task.dispatch(message.tool_calls, seen);
+          if (turn.signal.aborted) return;
+          if (results.note) return this.done(results.note, "note");
+          messages.at(-1).content.splice(1);
+          messages.push(message, ...results);
+          continue;
         }
         if (
           dialogue ||
@@ -239,7 +284,7 @@ class ChatCompletions {
           content: result || "Executed",
         });
       }
-      throw Error("Paused after 20 steps.");
+      throw Error("Paused after " + rounds + " steps.");
     } catch (e) {
       if (turn.signal.aborted) return;
       this.fail(

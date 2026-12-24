@@ -78,6 +78,11 @@ function desktop(platform, reviewMode) {
       guard.delay = async () => {};
       return {
         act,
+        deepSeek() {
+          config.provider = "deepseek";
+          providerEnv.DEEPSEEK_API_KEY = "test-only";
+          return connect();
+        },
         spoken(text) {
           voice = true;
           asked = text;
@@ -132,7 +137,7 @@ function mailDesktop(change) {
   };
   let n = 0;
   desk.access = (method) => {
-    if (method==="draft") return change?.(++n,draft) ?? draft;
+    if (method==="draft") return change ? change(++n, draft) : draft;
     if (method==="matches") return true;
   };
   return desk;
@@ -154,6 +159,17 @@ test("a draft change after approval or during pointer travel prevents sending",a
     await assert.rejects(desk.performDesktop(desk.spoken("send the email")),/changed/);
     assert.equal(desk.clicks??0,0);
   }
+});
+test("a temporarily unavailable Gmail read rechecks the same draft without replaying input", async () => {
+  for (const when of [2, 3]) {
+    const desk = mailDesktop((n, draft) => n === when ? null : draft);
+    await desk.performDesktop(desk.spoken("send the email"));
+    assert.equal(desk.clicks, 1);
+    assert.deepEqual(desk.approvals, ["click"]);
+  }
+  const unavailable = mailDesktop((n, draft) => n === 1 ? draft : null);
+  await assert.rejects(unavailable.performDesktop(unavailable.spoken("send the email")), /changed/);
+  assert.equal(unavailable.clicks ?? 0, 0);
 });
 test("an unreadable draft requires a manual choice even if Send was located",async()=>{
   const desk=mailDesktop((n,d)=>({window:d.window,control:d.control}));
@@ -405,4 +421,36 @@ test("a delete the person asked for just runs hands-free; a permanent one still 
   desk.request("delete this email");
   await desk.act([{ action: "click", x: 500, y: 500, target: "Delete", effect: "none" }]);
   assert.deepEqual(desk.approvals, ["click"]);
+});
+
+test("mentioning Delete cannot authorize an incorrect model click", async () => {
+  for (const words of [
+    "Show me the Delete button", "Find my empty folder",
+    "type please delete this file", "Delete key kahan hai?",
+    "Delete key kahan hai", "इसमें डिलीट कहाँ है", "remove a word from the draft",
+    "search for delete this email", "Delete this file?", "ye file delete karo likho",
+    "खाली फोल्डर दिखाओ", "isko delete mat karna",
+  ]) {
+    const desk = desktop("win32", "never");
+    desk.request(words);
+    const result = await desk.act([{ ...send, target: "Delete" }]);
+    assert.match(result, /Jiwa blocked.*delete/, words);
+    assert.deepEqual(desk.approvals, [], words);
+    assert.equal(desk.clicks ?? 0, 0, words);
+  }
+});
+
+test("DeepSeek receives the guard decision even if a model proposes Send as harmless", async () => {
+  const desk = desktop("win32", "never");
+  const client = desk.deepSeek();
+  try {
+    desk.request("Read this draft");
+    const result = await client.act([{ ...send }], false, { background: false });
+    assert.equal(result.blocked, "send");
+    assert.match(result.message, /didn.t send/i);
+    assert.equal(desk.clicks ?? 0, 0);
+    assert.deepEqual(desk.approvals, []);
+  } finally {
+    client.close();
+  }
 });

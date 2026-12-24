@@ -149,6 +149,32 @@ function latest(said, kind) {
   return wantedAt > refusedAt ? "yes" : "refused";
 }
 
+// A mention of Delete in a question, a file search or dictated text isn't
+// permission to click it. Match the whole instruction, including the object.
+// Unrecognised wording requires a fresh, explicit request.
+const deletable = "(?:e?mails?|messages?|drafts?|files?|folders?|photos?|pictures?|videos?|items?|apps?|documents?|screenshots?)";
+const englishDelete = new RegExp(
+  "^(?:delete|remove|trash|discard|erase|uninstall) " +
+  "(?:it|this|that|these|those|(?:(?:my|the|this|that|these|those|all|selected|old|current|last) )*" +
+  deletable + ")$", "u",
+);
+const hindiDelete = new RegExp(
+  "^(?:(?:(?:yeh?|is|us|wo|ye sab|purane|purani|puraane|selected|saare|sab|ये|इस|उस|पुराने|सभी) )?" +
+  "(?:" + deletable + "|ईमेल|मेल|फ़?ाइल|फोटो|मैसेज)(?: ko| को)?" +
+  "|ise|isse|isko|inhe|inko|use|usko|yeh?|sab|इसे|इसको|इन्हें|सब) " +
+  "(?:(?:delete|remove|discard|uninstall|डिलीट) (?:kar do|kar de|karo|kardo|kar dena|कर दो|कर दे|करो)" +
+  "|(?:hata|mita|uda|nikal|हटा|मिटा) (?:de|do|dena|दो|दे))$", "u",
+);
+const emptyTrash = /^(?:empty (?:the )?(?:trash|bin|recycle bin)|(?:trash|bin) khali (?:kar do|karo))$/u;
+function deletionRequest(text) {
+  const words = text.trim().replace(/\s+/gu, " ")
+    .replace(/^(?:(?:hey )?jiwa|bhai|please|pl[sz])[, ]+/u, "")
+    .replace(/[.!।]+$/u, "").replace(/ (?:please|yaar)$/u, "");
+  return words.split(/\s*,\s*/u).every((part) =>
+    englishDelete.test(part) || hindiDelete.test(part) || emptyTrash.test(part),
+  );
+}
+
 // Returns null when there is no request to go by. Otherwise a scope that
 // answers, for a kind of action: "yes", "no" (not asked for) or "refused".
 function scope(text) {
@@ -159,7 +185,8 @@ function scope(text) {
   for (const kind of kinds) {
     const answers = said.map((reading) => latest(reading, kind));
     if (answers.includes("refused")) forbidden.add(kind);
-    else if (answers.includes("yes")) allowed.add(kind);
+    else if (answers.includes("yes") &&
+             (kind !== "delete" || said.some(deletionRequest))) allowed.add(kind);
   }
   if (
     allowed.has("send") &&

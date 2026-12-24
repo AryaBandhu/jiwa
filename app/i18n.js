@@ -177,6 +177,10 @@ const korean = {
   Recording: "녹화 중",
   Thinking: "생각 중",
   "Checking the result": "결과 확인 중",
+  "Quick commands and step-by-step planning for longer tasks.":
+    "간단한 명령은 빠르게 실행하고 긴 작업은 단계별로 계획합니다.",
+  "Planning the next steps": "다음 단계 계획 중",
+  "Transcribing with DeepSeek": "DeepSeek로 음성을 텍스트로 변환 중",
   "Connecting to ChatGPT": "ChatGPT에 연결 중",
   "There isn’t enough free space for the ChatGPT connector.":
     "ChatGPT 연결 프로그램을 설치할 공간이 부족합니다.",
@@ -913,6 +917,10 @@ const simplifiedChinese = {
   Recording: "正在录制",
   Thinking: "正在思考",
   "Checking the result": "正在检查结果",
+  "Quick commands and step-by-step planning for longer tasks.":
+    "快速执行简单命令，为复杂任务分步规划。",
+  "Planning the next steps": "正在规划后续步骤",
+  "Transcribing with DeepSeek": "正在用 DeepSeek 转录语音",
   "Connecting to ChatGPT": "正在连接到 ChatGPT",
   "There isn’t enough free space for the ChatGPT connector.":
     "可用空间不足，无法安装 ChatGPT 连接器。",
@@ -1680,6 +1688,10 @@ const traditionalChinese = {
   Recording: "正在錄製",
   Thinking: "正在思考",
   "Checking the result": "正在檢查結果",
+  "Quick commands and step-by-step planning for longer tasks.":
+    "快速執行簡單指令，為複雜工作分步規劃。",
+  "Planning the next steps": "正在規劃後續步驟",
+  "Transcribing with DeepSeek": "正在用 DeepSeek 轉錄語音",
   "Connecting to ChatGPT": "正在連接到 ChatGPT",
   "There isn’t enough free space for the ChatGPT connector.":
     "可用空間不足，無法安裝 ChatGPT 連接器。",

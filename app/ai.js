@@ -121,7 +121,7 @@ const services = [
         connection: "deepseek",
         id: "deepseek-flash",
         name: "DeepSeek Flash",
-        detail: terra,
+        detail: "Quick commands and step-by-step planning for longer tasks.",
       },
     ],
   },
