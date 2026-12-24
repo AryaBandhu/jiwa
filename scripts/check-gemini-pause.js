@@ -8,6 +8,9 @@ const actions = process.argv.includes("--actions");
 const tabs = process.argv.includes("--tabs") || actions;
 const editor = process.argv.includes("--editor");
 const snap = process.argv.includes("--snap");
+const email = process.argv.includes("--email");
+const streaming = process.argv.includes("--streaming");
+const outcomes = [];
 require("electron").dialog.showErrorBox = (title, text) => {
   console.error(title, text);
   app.exit(1);
@@ -26,7 +29,7 @@ fs.writeFileSync(
   JSON.stringify({
     provider: "gemini",
     models: { gemini: "gemini-4-live" },
-    reviewMode: tabs || editor || snap ? "never" : "matters",
+    reviewMode: tabs || editor || snap || email || streaming ? "never" : "matters",
     localVoice: false,
     slow: actions,
     autoListen: false,
@@ -65,6 +68,16 @@ mod.Gemini = class extends mod.Gemini {
       observe: undefined,
       act: async (steps) => {
         requests.push(steps);
+        if (email) {
+          try {
+            const out = await callbacks.act(steps);
+            outcomes.push(out);
+            return out;
+          } catch (error) {
+            outcomes.push("Error: " + error.message);
+            throw error;
+          }
+        }
         if (snap) {
           assert.equal(steps.length, 1);
           assert.ok(["snap_left", "snap_right"].includes(steps[0].action));
@@ -127,6 +140,8 @@ async function tapSpace() {
 }
 let checkSnap;
 const editorTest = editor && require("./check-editor-task")(dir);
+const emailTest = email && require("./check-email-task")(dir);
+const streamTest = streaming && require("./check-live-navigation")(dir);
 require("../app/main");
 (async () => {
   const hub = await until(() => find("jiwa.html"));
@@ -142,7 +157,7 @@ require("../app/main");
       const stream=canvas.captureStream(12);
       const timer=setInterval(()=>{
         if(!stream.active) return clearInterval(timer);
-        ctx.fillStyle='blue';
+        ctx.fillStyle=${email ? "'hsl('+((window.__screen||0)*47%360)+',70%,50%)'" : "'blue'"};
         ctx.fillRect(0,0,canvas.width,canvas.height);
       },65);
       return stream;
@@ -160,6 +175,11 @@ require("../app/main");
   console.log("Live reply mute and unmute verified");
   await js("document.getElementById('mic').click()");
   await until(() => blocks > 5);
+  if (streaming) {
+    await streamTest(client, () => blocks);
+    await js("pilot.send('stop')");
+    return app.exit(0);
+  }
   await tapSpace();
   await until(() => js("pilot.send('state').then(d=>d.muted)"));
   await delay(1200);
@@ -190,6 +210,21 @@ require("../app/main");
     });
     await js("pilot.send('stop')");
     return app.exit(0);
+  }
+  if (email) {
+    // The fake screen changes when input lands, as a real one does.
+    const changed = () =>
+      bar.webContents
+        .executeJavaScript("window.__screen=(window.__screen||0)+1")
+        .catch(() => {});
+    const failed = await emailTest(client, outcomes, BrowserWindow, changed);
+    await js("pilot.send('stop')");
+    // The test Chrome profile is tens of megabytes. Leave nothing behind.
+    await delay(1500);
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    } catch {}
+    return app.exit(failed ? 1 : 0);
   }
   if (editor) {
     await editorTest(client, requests);

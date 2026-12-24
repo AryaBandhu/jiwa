@@ -45,7 +45,7 @@ const verbs = {
   right_click: "Right-click “{name}”?",
 };
 function question(
-  { step, item, kind, app, words = "", hand },
+  { step, item, kind, app, words = "", hand, email },
   tr,
   { voice = false, keys = "", platform = process.platform } = {},
 ) {
@@ -147,6 +147,18 @@ function question(
   }
   no = tr(no);
   const spoken = voice && !hand;
+  if (spoken && kind === "send" && email) {
+    return {
+      title: "Send this email?",
+      details: [
+        "From " + visible(email.sender),
+        "Recipients  " + email.recipients.map(visible).join(", "),
+        "Subject  " + (visible(email.subject) || "(no subject)"),
+      ].join("\n"),
+      no, yes: "Send", spoken, click,
+      how: "Say “send the email” or “haan, bhej do” within 15 seconds. Say “ruko” to cancel.",
+    };
+  }
   const how = hand
     ? keys
       ? tr("Click Allow or press {keys}. Voice can’t approve this.", { keys })

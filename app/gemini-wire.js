@@ -39,7 +39,7 @@ function google(key, model, preferences) {
         inputAudioTranscription: {},
         outputAudioTranscription: {},
         realtimeInputConfig: {
-          automaticActivityDetection: { silenceDurationMs: 550 },
+          automaticActivityDetection: { silenceDurationMs: 450 },
         },
         contextWindowCompression: { slidingWindow: {} },
         sessionResumption: handle ? { handle } : {},

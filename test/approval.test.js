@@ -32,11 +32,13 @@ test("buttons that pay, send or delete ask, whatever the model says", () => {
     ["Enviar", "send"],
     ["送信", "send"],
     ["Bhejo", "send"],
-    ["Hatao", "delete"],
     ["Kharido", "pay"],
     ["Anumati", "agree"],
     ["भेजो", "send"],
     ["मिटाओ", "delete"],
+    ["Remove account", "delete"],
+    ["Remove this device", "delete"],
+    ["Delete forever", "delete"],
     ["अनुमति दें", "agree"],
   ])
     assert.equal(cost(click("none"), { item: item(name) }), kind, name);
@@ -53,12 +55,19 @@ test("ordinary clicks and typing don’t ask", () => {
     "Format",
     "Settings",
     "Close",
+    // Taking something out of what is being edited is editing.
+    "Remove",
+    "Remove riya@example.com",
+    "Remove attachment",
+    "Remove formatting",
+    "Remove from cart",
+    "Hatao",
+    "हटाएं",
   ])
     assert.equal(cost(click(), { item: item(name) }), null, name);
-  assert.equal(cost(click("none"), {}), null);
+  assert.equal(cost(click("none"), { item: item("Search") }), null);
   for (const step of [
     { action: "type", text: "Buy in bulk" },
-    { action: "right_click", x: 5, y: 5 },
     { action: "copy_region" },
     press("primary+c"),
     press("primary+shift+t"),
@@ -67,6 +76,41 @@ test("ordinary clicks and typing don’t ask", () => {
     press("enter", "none"),
   ])
     assert.equal(cost(step, { app: browser }), null, JSON.stringify(step));
+});
+
+test("a click Jiwa can't name is unknown, whatever the model calls it", () => {
+  // No control under the point, or one without a name: nothing on this
+  // computer says what the click does, so “none” from the model can't settle it.
+  assert.equal(cost(click("none"), {}), "unknown");
+  assert.equal(cost(click("none"), { item: item("") }), "unknown");
+  assert.equal(cost(click("none"), { item: item("   ") }), "unknown");
+  assert.equal(cost({ action: "right_click", x: 5, y: 5 }, {}), "unknown");
+  assert.equal(cost({ action: "double_click", x: 5, y: 5, effect: "none" }, {}), "unknown");
+  // Right-clicks are read like any other click.
+  assert.equal(cost({ action: "right_click", x: 5, y: 5 }, { item: item("Delete") }), "delete");
+  // The model's own name for the target adds a reason, never removes one.
+  assert.equal(
+    cost({ ...click("none"), target: "Pay now" }, { item: item("Continue") }),
+    "pay",
+  );
+  assert.equal(
+    cost({ ...click("none"), target: "Delete forever" }, { item: item("") }),
+    "delete",
+  );
+});
+
+test("Return in a browser chat site sends; elsewhere in a browser it doesn't", () => {
+  const chrome = (title) =>
+    Object.defineProperty({ id: "chrome.exe" }, "title", { value: title });
+  for (const title of [
+    "WhatsApp - Google Chrome",
+    "(3) Telegram Web - Google Chrome",
+    "Slack | general | Team - Google Chrome",
+    "Messenger | Facebook - Google Chrome",
+  ])
+    assert.equal(cost(press("enter", "none"), { app: chrome(title) }), "send", title);
+  for (const title of ["Google - Google Chrome", "Untitled document - Google Docs"])
+    assert.equal(cost(press("enter", "none"), { app: chrome(title) }), null, title);
 });
 
 test("a model can add a question but never remove one", () => {

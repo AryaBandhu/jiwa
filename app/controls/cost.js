@@ -42,9 +42,12 @@ const latin = {
     "kharid(?:o|en)",
     "bhugtan",
   ],
+  // “Remove” on its own takes something out of what is being edited: a
+  // recipient, an attachment, formatting, an item in a cart. That is editing.
+  // Removing an account, a device, a member or an app is not.
   delete: [
     "delete",
-    "remove",
+    "remove (?:(?:this|my|the) )?(?:account|device|member|user|app|program|profile|friend|contact|page|channel|repository|repo)s?",
     "erase",
     "trash",
     "discard",
@@ -62,14 +65,12 @@ const latin = {
     "supprimer",
     "effacer",
     "löschen",
-    "entfernen",
     "excluir",
     "apagar",
     "elimina",
     "verwijderen",
     "удалить",
     "usuń",
-    "hata(?:o|yen|en)",
     "mita(?:o|yen|en)",
   ],
   send: [
@@ -118,7 +119,7 @@ const latin = {
 const unspaced = {
   pay: /支付|付款|购买|購買|下单|下單|订购|訂購|結帳|结账|結賬|購入|注文|支払|予約する|결제|구매|주문|지불|ادفع|شراء|دفع|भुगतान|खरीद/u,
   delete:
-    /删除|刪除|移除|清空|卸载|解除安裝|削除|消去|ゴミ箱|삭제|제거|비우기|حذف|हटाएं|हटाओ|मिटाएं|मिटाओ/u,
+    /删除|刪除|清空|卸载|解除安裝|削除|消去|ゴミ箱|삭제|비우기|حذف|मिटाएं|मिटाओ/u,
   send: /发送|發送|傳送|发布|發佈|發布|分享|提交|送信|投稿|共有|公開|보내기|전송|게시|공유|제출|إرسال|نشر|مشاركة|भेजें|भेजो|साझा/u,
   move: /移动|移動|重命名|重新命名|名前を変更|이동|이름 변경/u,
   agree:
@@ -157,10 +158,17 @@ const commands =
   /^(?:primary|ctrl|alt|shift)(?:\+(?:primary|ctrl|alt|shift))?\+(?:tab|left|right|up|down|home|end|pageup|pagedown|[a-z0-9,./=[\]-])$/i;
 
 // Return and Space press whatever is focused, so they need to know where.
+// Chat sites in a browser send on Return too. The window title names the
+// site; it is read on this computer and never sent anywhere.
+const webChats =
+  /whatsapp|telegram|messenger|slack|discord|microsoft teams|google chat|wechat|signal|instagram|linkedin|direct messages?/i;
+const browsers =
+  /^(?:chrome|msedge|firefox|brave|opera|vivaldi|arc|iexplore)(?:\.exe)?$|com\.google\.chrome|com\.microsoft\.edgemac|org\.mozilla\.firefox|com\.apple\.safari|com\.brave\.browser|company\.thebrowser\.browser/i;
 function submits(step, app) {
   if (!app) return "unknown";
   if (terminals.test(app.id)) return "run";
   if (messengers.test(app.id)) return "send";
+  if (browsers.test(app.id) && webChats.test(app.title || "")) return "send";
   return step.effect === "none" ? null : "unknown";
 }
 function key(step, app, platform) {
@@ -189,27 +197,32 @@ function key(step, app, platform) {
 }
 
 // Returns why this step could cost something, or null if it couldn't.
-function cost(step, { item, app, platform = process.platform } = {}) {
+function costs(step, { item, app, platform = process.platform } = {}) {
   const found = [];
   const { action } = step;
   if (action === "record") found.push("record");
   if (action === "close_tab") found.push("unknown");
   if (declared.includes(step.effect)) found.push(step.effect);
-  if (action === "click" || action === "double_click") {
-    if (named(step.target) === "send") found.push("send");
+  if (action === "click" || action === "double_click" || action === "right_click") {
+    const calculator = calculators.test(app?.id || "");
+    // The model's own name for the target can only add a reason to ask.
+    let said = named(step.target);
+    if (said === "delete" && calculator) said = null;
+    if (said) found.push(said);
     let kind = named(item?.name);
-    if (kind === "delete" && calculators.test(app?.id || "")) kind = null;
+    if (kind === "delete" && calculator) kind = null;
     if (kind) found.push(kind);
-    // Nothing on this computer or in the request says what this click does.
-    else if (!item && step.effect !== "none") found.push("unknown");
+    // Nothing on this computer says what this click does: no control there,
+    // or one without a name. The model calling it harmless doesn't change that.
+    else if (!item?.name?.trim()) found.push("unknown");
   }
   if (action === "press") found.push(key(step, app, platform));
   if (action === "type" && /[\r\n]/.test(step.text))
     found.push(submits(step, app));
-  return (
-    order.find((kind) => found.includes(kind)) ||
-    (found.includes("unknown") ? "unknown" : null)
-  );
+  return [...order, "unknown"].filter((kind) => found.includes(kind));
+}
+function cost(step, context) {
+  return costs(step, context)[0] ?? null;
 }
 
 // A video playing on this computer could say “Allow”. Money, deletion and
@@ -220,4 +233,4 @@ function needsHand(step, kind, item) {
     (step.action.includes("click") && !item)
   );
 }
-module.exports = { cost, effects, named, needsHand };
+module.exports = { cost, costs, effects, named, needsHand };

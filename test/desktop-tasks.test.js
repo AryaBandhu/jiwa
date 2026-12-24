@@ -132,22 +132,33 @@ test("compose opens one Gmail address, rejecting parameters, paths and extra rec
   );
 });
 
-test("send asks in every review mode, and never in hands-free", () => {
+test("sending, paying and deleting ask in every review mode, hands-free included", () => {
   for (const mode of ["never", "matters", "clicks", "all"]) {
     const guard = new Guard({ access: { close() {} }, reviewMode: () => mode });
-    for (const step of [
-      { action: "click", target: "Send", effect: "none" },
-      { action: "press", text: "primary+enter" },
-      { action: "click", effect: "send" },
+    for (const [step, expected] of [
+      [{ action: "click", target: "Send", effect: "none" }, "send"],
+      [{ action: "press", text: "primary+enter" }, "send"],
+      [{ action: "click", effect: "send" }, "send"],
+      [{ action: "click", target: "Delete", effect: "delete" }, "delete"],
+      [{ action: "click", target: "Buy now", effect: "pay" }, "pay"],
     ]) {
       const kind = cost(step);
-      assert.equal(kind, "send");
-      assert.equal(guard.asks(step, null, kind), mode !== "never", mode);
+      assert.equal(kind, expected);
+      assert.equal(guard.asks(step, null, kind), true, mode);
     }
   }
 });
 
-test("hands-free never asks, for any action Jiwa can take", () => {
+test("a model saying a step sends still asks hands-free, whatever the button says", () => {
+  const guard = new Guard({
+    access: { close() {} },
+    reviewMode: () => "never",
+  });
+  const step = { action: "click", x: 500, y: 500, effect: "send" };
+  assert.equal(guard.asks(step, { name: "Done" }, null), true);
+});
+
+test("hands-free doesn't ask for editing a draft or other routine steps", () => {
   const guard = new Guard({
     access: { close() {} },
     reviewMode: () => "never",
@@ -155,9 +166,10 @@ test("hands-free never asks, for any action Jiwa can take", () => {
   for (const step of [
     { action: "close_window", text: "chrome" },
     { action: "press", text: "meta+d" },
+    { action: "press", text: "backspace" },
+    { action: "press", text: "primary+a" },
     { action: "click", x: 500, y: 500, effect: "none" },
-    { action: "click", target: "Delete", effect: "delete" },
-    { action: "click", target: "Buy now", effect: "pay" },
+    { action: "type", text: "Thanks, see you on Friday." },
     { action: "type", text: "hello\n" },
     { action: "record", seconds: 2 },
   ])

@@ -88,6 +88,10 @@ function expectation(step, observation, items) {
   if (step.action !== "click") return;
   const old = hit(items, step.x, step.y);
   const control = old?.target?.control;
+  // Clicking an empty text field only shows a blinking cursor. The click
+  // worked when Windows says the cursor is now in that very field.
+  if (old?.role === "field" && control?.id && old.target.window)
+    return { kind: "focus", id: control.id, window: old.target.window };
   if (
     step.media &&
     old?.role === "button" &&
@@ -271,6 +275,14 @@ async function verifyGoal(goal, guard, oldWindow, signal) {
     if (ms) await guard.delay(ms);
     signal.throwIfAborted();
     if (oldWindow && guard.activeWindow() !== oldWindow) return false;
+    if (goal.kind === "focus") {
+      const focus = await guard.access?.run?.("focus");
+      signal.throwIfAborted();
+      if (oldWindow && guard.activeWindow() !== oldWindow) return false;
+      if (focus?.window === goal.window && focus.ids.includes(goal.id))
+        return true;
+      continue;
+    }
     const items = await guard.map();
     signal.throwIfAborted();
     if (oldWindow && guard.activeWindow() !== oldWindow) return false;

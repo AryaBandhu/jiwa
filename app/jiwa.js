@@ -766,4 +766,5 @@ module.exports = {
   splitCommand,
   followUp,
   chrome,
+  openPage,
 };

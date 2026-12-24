@@ -133,6 +133,19 @@ function live(t) {
 const phrase = (transcript) => ({ spoken: true, transcript });
 const end = { spoken: true, ended: true };
 
+test("a filler hint dispatches only complete navigation and preserves the transcript", async (t) => {
+  for (const tail of ["", " mat karo", " and send it"]) {
+    const { bot, heard, performed } = live(t);
+    await bot.receive({started:true});
+    await bot.receive(phrase("umm, please scroll"));
+    await bot.receive(phrase(" down" + tail));
+    assert.equal(performed.length, 0);
+    await bot.receive(end);
+    assert.equal(heard.at(-1), "umm, please scroll down" + tail);
+    assert.equal(performed.length, tail ? 0 : 1);
+  }
+});
+
 test("speech-end and a delayed tool cannot race a final negation", async (t) => {
   const { bot, performed, actions, chimes, played } = live(t);
   await bot.receive({ started: true });

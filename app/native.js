@@ -112,14 +112,27 @@ function quartz() {
       emit(e);
     },
     type(value) {
-      for (const chunk of value.match(/.{1,12}/gsu) || []) {
-        for (const down of [true, false]) {
-          const e = keyboard(null, 0, down);
-          flags(e, 0);
-          unicode(e, chunk.length, Buffer.from(chunk, "utf16le"));
-          emit(e);
-        }
-      }
+      // A line break is the Return key. Sent as a character, browsers and
+      // many apps drop it, and a body loses its lines.
+      String(value)
+        .replace(/\r\n?/g, "\n")
+        .split("\n")
+        .forEach((line, i) => {
+          if (i)
+            for (const down of [true, false]) {
+              const e = keyboard(null, keys.enter[0], down);
+              flags(e, 0);
+              emit(e);
+            }
+          for (const chunk of line.match(/.{1,12}/gsu) || []) {
+            for (const down of [true, false]) {
+              const e = keyboard(null, 0, down);
+              flags(e, 0);
+              unicode(e, chunk.length, Buffer.from(chunk, "utf16le"));
+              emit(e);
+            }
+          }
+        });
     },
   };
 }
@@ -247,8 +260,17 @@ function windows() {
     scroll: (dy) => held.pointerInput(() => mouse(2048, 0, 0, -dy >>> 0, 0)),
     key: (code, down) => key(code, down),
     type(value) {
-      for (let i = 0; i < value.length; i++)
-        for (const down of [true, false]) key(value.charCodeAt(i), down, true);
+      const text = String(value).replace(/\r\n?/g, "\n");
+      for (let i = 0; i < text.length; i++) {
+        // A line break is the Return key. Sent as a character, browsers and
+        // many apps drop it, and a body loses its lines.
+        if (text.charCodeAt(i) === 10) {
+          key(keys.enter[1], true);
+          key(keys.enter[1], false);
+          continue;
+        }
+        for (const down of [true, false]) key(text.charCodeAt(i), down, true);
+      }
     },
   };
 }

@@ -7,6 +7,7 @@ const {
   nativeImage,
 } = require("electron");
 const { question } = require("./question");
+const { confirmationMs } = require("./email");
 
 // Compare the same patch of the proposed and current view. This catches a
 // moving target even when the app offers no usable accessibility metadata.
@@ -145,7 +146,8 @@ function approve(
     voice: !!listen,
     keys: globalKeys ? (mac ? "⌘ ⇧ Return" : "Ctrl + Shift + Enter") : "",
   });
-  const { picture, marker } = pictureOf(step, frame, proposal.item);
+  const email = !!(proposal.email && proposal.kind === "send" && words.spoken);
+  const { picture, marker } = email ? {} : pictureOf(step, frame, proposal.item);
   return new Promise((resolve) => {
     const { workArea } = display || screen.getPrimaryDisplay();
     const { x, y, height } = workArea;
@@ -211,6 +213,10 @@ function approve(
       onVisible?.(true);
       panel.showInactive();
       ready = performance.now();
+      if (email) {
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(false, "timeout"), confirmationMs);
+      }
       registered =
         globalKeys &&
         globalShortcut.register(shortcut, () => {
@@ -218,14 +224,15 @@ function approve(
           onShortcut?.();
           finish(true, "allow");
         });
-      // Start after the question is on screen. Only a whole “Allow” counts,
-      // and paying, deleting and running commands can’t be allowed this way.
+      // Start after the question is on screen. Verified email uses a separate
+      // vocabulary. A manual-only action never accepts a spoken approval.
       voice = listen?.({
-        words: { yes: words.yes, no: words.no },
+        words: { yes: words.yes, no: words.no, ...(email && { email: true }) },
         answer: (yes) => {
           if (pending !== panel) return;
           if (!yes) finish(false, "no");
-          else if (words.spoken && read) finish(true, "allow");
+          else if (words.spoken && read)
+            finish(true, "allow");
         },
         level: (value) =>
           panel.isDestroyed() || panel.webContents.send("level", value),
@@ -243,14 +250,16 @@ function approve(
       voice?.close();
       if (!panel.isDestroyed()) panel.destroy();
       if (ready) onVisible?.(false);
-      const allowed = answer && !!ready && !signal.aborted;
+      const expired = email && performance.now() - ready >= confirmationMs;
+      const allowed = answer && !!ready && !signal.aborted && !expired;
+      if (expired) why = "timeout";
       onEnd?.(allowed ? "allow" : why, words);
       resolve(allowed);
     };
     const cancel = () => finish(false);
     pending = panel;
     counter++;
-    const timer = setTimeout(() => finish(false, "timeout"), wait);
+    let timer = setTimeout(() => finish(false, "timeout"), wait);
     signal.addEventListener("abort", cancel, { once: true });
     ipcMain.on("opensky:review", respond);
     ipcMain.on("opensky:painted", painted);

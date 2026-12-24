@@ -113,6 +113,9 @@ const {
 } = require("./controls/guard");
 const { humanPath, settleBeforeClick, wheelPath } = require("./motion");
 const { Answer } = require("./controls/answer");
+const { emailRequest, verified: verifiedDraft, SentDrafts } = require("./controls/email");
+const sentDrafts = new SentDrafts();
+const emailSteps = new WeakMap();
 const { frontApp } = require("./controls/front");
 const {
   browserName,
@@ -186,7 +189,9 @@ const { TaskFiles, windowsChooser, gmailURL } = require("./task-files");
 const taskFiles = new TaskFiles((name) => app.getPath(name));
 const { Numbers, numberCommand } = require("./controls/numbers");
 const { platformAccess } = require("./controls/platform");
-const { pointTarget } = require("./controls/map");
+const { pointTarget, controlMap } = require("./controls/map");
+const { scope: requestScope } = require("./intent");
+const { decide, blocked } = require("./controls/policy");
 const { closeLabelWorker } = require("./pointing");
 const { romanize } = require("./hinglish");
 const { isWorkflow, managesWorkflows, workflow } = require("./workflows");
@@ -294,6 +299,7 @@ let bar,
   hotkey,
   onDevice,
   live,
+  shadow,
   voice = false,
   awaitingMic = false,
   // When the microphone was muted, or 0. Muted, nothing said leaves Jiwa.
@@ -397,6 +403,11 @@ function setMuted(on) {
   if (on && !voice) return;
   if (on === !!muted) return;
   muted = on ? performance.now() : 0;
+  if (on) {
+    live?.recognizer?.reset();
+    if (live?.turn?.navigation) live.interrupt();
+  }
+  shadow?.clear();
   ui("muted", on);
   haptic();
 }
@@ -457,6 +468,9 @@ const trace = (text, values) => {
 // The request as it was typed or heard, so nobody has to repeat it.
 let request = "",
   acted = false;
+// The person's latest request. Only a new one replaces it, so a task keeps
+// the permission it was given (../intent.js) until the next request.
+let asked = "";
 function problem(message) {
   const original = originals.get(message) || message;
   if (original === "Action cancelled") {
@@ -523,7 +537,12 @@ const guard = new Guard({
   front: frontApp,
   approve: async (proposal) => {
     let keyboard = false;
-    const spoken = await canHearAnswer(proposal.signal);
+    const offline = proposal.email && !app.isPackaged && process.platform === "win32"
+      ? require("./controls/confirmation-speech").offlineConfirmation(
+          path.join(__dirname, "../vendor/confirmation"),
+        )
+      : null;
+    const spoken = voice && (offline || await canHearAnswer(proposal.signal));
     const display = shared();
     // With a notch the question drops from the island, unless the bar is up,
     // or was put aside for a picture and comes back for the question, or Jiwa
@@ -540,9 +559,9 @@ const guard = new Guard({
       anchor: driver.gnome ? undefined : atIsland ? notch : layout.anchor(),
       island: atIsland,
       globalKeys: !driver.gnome,
-      listen: spoken ? listenForAnswer : undefined,
-      onEnd: (why, question) => {
-        answered = { why, question, effect: proposal.kind };
+      listen: spoken ? (options) => listenForAnswer(options, offline) : undefined,
+      onEnd: (why) => {
+        answered = { why, effect: proposal.kind };
       },
       onStop: () => stop(),
       onVisible: (visible) => {
@@ -576,8 +595,39 @@ const guard = new Guard({
     return allowed;
   },
   reviewMode,
+  scope: () => requestScope(asked),
   patchMatches: comparePatch,
 });
+// What the guard decided about steps that can't be taken back, for local
+// debugging. The kind of step, the key, who called it lasting (the app or
+// the model) and the decision: never names, addresses or typed words.
+// Local debugging of what the model asked for and how it went. Action names,
+// keys and Jiwa's own messages only: typed text is counted, never shown, and
+// addresses and numbers in messages are masked.
+const masked = (text) =>
+  String(text ?? "")
+    .replace(/\S+@\S+/g, "<email>")
+    .replace(/\d{3,}/g, "<n>")
+    .replace(/\s+/g, " ")
+    .slice(0, 180);
+function logSteps(steps) {
+  const what = steps.map((s) =>
+    s.action === "type"
+      ? `type(${String(s.text ?? "").length} chars${/[\r\n]/.test(s.text ?? "") ? ", newline" : ""})`
+      : s.action === "press"
+        ? `press ${s.text}`
+        : s.action,
+  );
+  console.log("[ai] steps: " + what.join(", "));
+}
+guard.log = (step, lasting, decision, by = {}) => {
+  if (!lasting) return;
+  const key = step.action === "press" ? " " + step.text : "";
+  const who = [by.app && "app", by.model && "model"].filter(Boolean).join("+");
+  console.log(
+    `[guard] ${step.action}${key} ${lasting}${who ? " (" + who + ")" : ""}: ${decision}`,
+  );
+};
 // Jiwa is hands-free unless someone chose to review actions in Settings.
 function reviewMode() {
   return config.reviewMode || "never";
@@ -595,15 +645,15 @@ async function canHearAnswer(signal) {
     delay(600).then(() => false),
   ]);
 }
-function listenForAnswer({ words, answer: reply, level }) {
+function listenForAnswer({ words, answer: reply, level }, offline) {
   const language = languageCode(config.language);
   const heard = new Answer({
     rate: live?.rate || 24000,
     words,
     level,
     answer: reply,
-    transcribe: (audio, signal) =>
-      transcribe(audio, fetch, signal, language, tr),
+    transcribe: offline || ((audio, signal) =>
+      transcribe(audio, fetch, signal, language, tr)),
   });
   answer = heard;
   return {
@@ -1261,6 +1311,7 @@ function clearOverlay() {
   }
 }
 function cancel() {
+  shadow?.clear();
   attempts.clear();
   if (planProgress) showPlan(null);
   memoryInput = "";
@@ -1272,6 +1323,8 @@ function cancel() {
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  shadow?.close();
+  shadow = null;
   choice.clear();
   lastLaunch = undefined;
   pendingPlan = null;
@@ -1587,7 +1640,108 @@ function progress(text) {
   ui("answering", text);
 }
 let executing;
+function canNavigate() {
+  return (
+    process.platform === "win32" &&
+    voice &&
+    !muted &&
+    !reviewing() &&
+    reviewMode() === "never" &&
+    !attempts.unknown &&
+    !planProgress?.running &&
+    !numbers.active &&
+    !choice.task
+  );
+}
+async function navigateEarly({ kind, name }, signal, foreground) {
+  const token = epoch;
+  const check = () => {
+    signal.throwIfAborted();
+    if (
+      token !== epoch ||
+      !canNavigate() ||
+      driver.typing() ||
+      driver.pressing?.() ||
+      bar.isFocused()
+    )
+      throw Error("Navigation interrupted.");
+  };
+  check();
+  if (
+    !foreground ||
+    driver.active() !== foreground ||
+    require("./live-navigation").destination(name) !== kind
+  )
+    throw Error("The active window changed. I stopped navigation.");
+  console.log("[voice] starting navigation", name);
+  if (kind === "app") {
+    await performSingle({
+      kind: "local",
+      step: { action: "open", text: name },
+    });
+    check();
+    if (!matchesApp(name, frontApp()))
+      throw Error("I couldn't verify that " + name + " is in front.");
+    return;
+  }
+  // Only fixed, locally mapped HTTPS destinations. No address bar keys,
+  // user-supplied URLs, searches, clicks or model arguments during speech.
+  const url = require("./workspace").siteURL(name);
+  if (!url?.startsWith("https://")) throw Error("Unknown destination.");
+  const inChrome = matchesApp("chrome", frontApp());
+  const before = inChrome ? await tabReader.read() : null;
+  check();
+  if (
+    driver.active() !== foreground ||
+    (inChrome && !before?.tabs?.some((t) => t.selected))
+  )
+    throw Error("I couldn't verify the current Chrome tab.");
+  status(doing({ action: "open", text: name }));
+  acted = true;
+  await jiwa.openPage(url);
+  const until = performance.now() + 5000;
+  while (performance.now() < until) {
+    check();
+    const front = frontApp();
+    if (
+      matchesApp("chrome", front) &&
+      (name !== "gmail" || /\bGmail\b/i.test(front.title))
+    ) {
+      const view = await tabReader.read();
+      check();
+      const tab = view?.tabs?.find((t) => t.selected);
+      if (
+        tab?.id &&
+        (!before ||
+          (driver.active() === foreground &&
+            before.window === view.window &&
+            !before.tabs.some((t) => t.id === tab.id))) &&
+        (name !== "gmail" || /\bGmail\b/i.test(tab.name))
+      ) {
+        // Speech may continue for several seconds. Recheck this tab before
+        // handing the remaining instruction to the regular action path.
+        return async () => {
+          const current = await tabReader.read();
+          return current?.window === view.window &&
+            current.tabs.some(t => t.selected && t.id === tab.id);
+        };
+      }
+    }
+    await delay(100);
+  }
+  throw Error(
+    "I couldn't confirm that " + name + " opened. Please check Chrome.",
+  );
+}
+function gmailVoiceRequest(text) {
+  if (!voice || reviewMode() !== "never" || process.platform !== "win32" ||
+      !emailRequest(text)) return false;
+  const app = frontApp();
+  return /^(chrome|msedge|brave)(\.exe)?$/i.test(app?.id) &&
+    /\bGmail\b/i.test(app.title);
+}
 function spokenDesktop(text) {
+  if (gmailVoiceRequest(text)) return { kind: "send_draft", window: guard.activeWindow() };
   const direct = desktopRequest(text);
   if (direct) return direct;
   const step = shortcuts.peek(text, config.language);
@@ -1595,6 +1749,33 @@ function spokenDesktop(text) {
 }
 async function performDesktop(task) {
   const token = epoch;
+  if (task.kind === "send_draft") {
+    const request = asked;
+    const current = () => token === epoch && !muted && asked === request &&
+      task.window && guard.activeWindow() === task.window && gmailVoiceRequest(request);
+    if (!current() || attempts.unknown) throw Error("Check the draft and ask again.");
+    const draft = await guard.access.run("draft");
+    if (!current()) throw Error("The email window changed. Ask again.");
+    const bounds = guard.bounds();
+    const item = draft && bounds && controlMap({
+      window: draft.window, controls: [draft.control],
+    }, bounds)[0];
+    if (!item) throw Error("I couldn't identify one Gmail Send button. Open just one draft and try again.");
+    const verified = verifiedDraft(draft);
+    if (verified && sentDrafts.has(draft))
+      throw Error("This draft may already have been sent. Check Sent.");
+    await guard.select(item);
+    if (!current()) throw Error("The email window changed. Ask again.");
+    const step = { action: "click", x: item.x, y: item.y, target: "Send", effect: "send" };
+    emailSteps.set(step, { draft: verified ? draft : null, current });
+    const steps = [step];
+    modelBatches.add(steps);
+    acted = true;
+    const result = await runBatch(steps, false);
+    return guard.unverified || uncertain(result)
+      ? "Send was not confirmed. Check Sent before trying again."
+      : "Clicked Send. Check Sent for confirmation.";
+  }
   if (!choice.accept(task))
     return "That selection expired. Which control should I use?";
   if (task.kind === "studio") {
@@ -2162,7 +2343,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
       ) {
         // A zoom-confirmed label has no native control to snap to. Do not
         // shift it to a neighbouring control with a similar name.
-        if (!(resolveStep && s.visualOnly)) s = await guard.aim(s);
+        if (!emailSteps.has(s) && !(resolveStep && s.visualOnly)) s = await guard.aim(s);
         if (token !== epoch) throw Error("Cancelled");
       }
       const pointerInput = a.includes("click") || a === "scroll";
@@ -2248,8 +2429,10 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         )
           ? {}
           : await guard.before(s, check, {
+              email: emailSteps.get(s),
               retargeted,
               claim,
+              workflow: !!resolveStep,
               requireReview:
                 s.visualOnly === true ||
                 (!!resolveStep && reviewMode() !== "never") ||
@@ -2462,8 +2645,14 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         if (process.platform !== "win32")
           throw Error("Choose the selected file in the browser upload dialog.");
         const attach = windowsChooser();
-        // Hands-free attaches straight away. Other modes confirm first.
-        if (reviewMode() !== "never") {
+        // An upload can't be taken back. It runs only when the request asked
+        // for it, and always confirms first, hands-free included.
+        const upload = decide(
+          "upload",
+          resolveStep ? null : requestScope(asked),
+        );
+        if (upload.decision === "block") throw blocked("upload", upload.why);
+        {
           const { response } = await dialog.showMessageBox({
             type: "question",
             title: "Jiwa",
@@ -2870,6 +3059,10 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         }
         if (driver.pressing?.()) throw Error("Paused · You took control");
         claim(before.target?.control);
+        if (before.email) {
+          if (!before.email.current()) throw Error("The draft changed. Ask again.");
+          sentDrafts.claim(before.email.draft);
+        }
         inputSent = true;
         await driver.click(
           last,
@@ -2995,6 +3188,10 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
     } catch (error) {
       if (claimed && token === epoch && !signal.aborted)
         attempts.unknown = true;
+      if (emailSteps.has(step)) {
+        if (inputSent) guard.uncertainClick();
+        throw error;
+      }
       if (home && !stoppedByPerson(error)) await putBack().catch(() => {});
       if (
         inputSent &&
@@ -3101,6 +3298,12 @@ async function recoverChange(
   if (localOnly || token !== epoch || guard.signal.aborted) return null;
   const handsFree = reviewMode() === "never";
   const skipped = remaining ? " Remaining actions were skipped." : "";
+  // Jiwa stopped something the request didn't ask for. In every mode the
+  // person sees one line and the model hears why, so it doesn't try again.
+  if (error?.blocked) {
+    stepNote(error.message);
+    return error.recover + skipped;
+  }
   // Hands-free, or asked only about what matters: nothing was sent, so the
   // model looks again and tries another way. Nobody is asked to click anything.
   if (
@@ -3236,6 +3439,10 @@ function connect(voiceSession = false) {
     cancel,
     shortcuts,
     desktopRequest: spokenDesktop,
+    canNavigate,
+    navigateEarly,
+    localSpeech: !app.isPackaged && process.platform === "win32" && reviewMode()==="never"
+      ? require("./live-speech").startLiveSpeech : undefined,
     performDesktop,
     prepareTabs: () => tabReader?.prepare(),
     activeTarget:
@@ -3250,7 +3457,7 @@ function connect(voiceSession = false) {
         : undefined,
     workflow: (text) => {
       request = text;
-      memoryInput = text;
+      memoryInput = asked = text;
       acted = false;
       if (isWorkflow(text)) return runWorkflow(text, true);
       const task = desktopRequest(text);
@@ -3277,7 +3484,12 @@ function connect(voiceSession = false) {
     partial: (text) => ui("partial", latin(text)),
     heard: (text) => {
       if (!voice || reviewing()) return;
-      memoryInput = text;
+      memoryInput = asked = text;
+      shadow?.update(text);
+      // The person spoke again: an unconfirmed step no longer locks out
+      // what they now ask. A repeated send is still refused (attempts.sent).
+      attempts.unknown = false;
+      console.log(`[voice] heard ${String(text).length} chars`);
       const words = latin(text).slice(-160);
       ui("heard", words);
       hub?.notify("heard", words);
@@ -3296,8 +3508,10 @@ function connect(voiceSession = false) {
       if (command !== undefined) return navigate(command);
       numbers.clear();
     },
+    actionUnconfirmed: () => attempts.unknown,
     act: async (steps, localOnly) => {
       const token = epoch;
+      if (Array.isArray(steps)) logSteps(steps);
       try {
         validate(steps);
         modelBatches.add(steps);
@@ -3318,8 +3532,11 @@ function connect(voiceSession = false) {
             /do not (?:retry|repeat)|could not be confirmed/i.test(output))
         )
           attempts.unknown = true;
+        console.log("[ai] result: " + (masked(output) || "ok"));
         return output;
       } catch (error) {
+        console.log("[ai] failed: " + masked(error?.message));
+        if (process.env.JIWA_DEBUG) console.log(error?.stack);
         // Hands-free: a request the desktop couldn't carry out (an unknown
         // app, a bad step) goes back to the model to correct, not to a pause.
         if (
@@ -3356,7 +3573,10 @@ function connect(voiceSession = false) {
                     ? "done"
                     : "reply"),
           ),
-    missed: () => finish(tr("Didn’t catch that. Try again?"), "missed"),
+    missed: () => {
+      console.log("[voice] missed: didn't catch that");
+      finish(tr("Didn’t catch that. Try again?"), "missed");
+    },
     preview: () => visibility?.restore(),
     error: stop,
     status: (text) => {
@@ -3488,9 +3708,12 @@ ipcMain.on("audio", (event, bytes) => {
       hub.window.webContents.send("jiwa:level", loudness(bytes));
   }
   // While a question is open, nothing said reaches the AI.
-  if (reviewing()) answer?.audio(bytes);
-  else {
+  if (reviewing()) {
+    shadow?.clear();
+    answer?.audio(bytes);
+  } else {
     live?.audio(bytes);
+    if (live?.rate === 16000) shadow?.push(bytes);
     island?.level(bytes);
   }
 });
@@ -3535,7 +3758,7 @@ async function startListening(requested, automatic) {
       throw error;
     });
   if (requested !== epoch) return;
-  request = "";
+  request = asked = "";
   // Compile the read-only helper while voice is connecting. No tab or
   // window is inspected until the user actually requests a tab action.
   tabReader?.prepare();
@@ -3602,6 +3825,20 @@ async function startListening(requested, automatic) {
     }
   }
   voice = true;
+  // Optional local evaluation only. Never await inference on the input path.
+  if (!app.isPackaged && process.env.JIWA_ML_SHADOW === "1") {
+    shadow?.close();
+    let windows = 0, voiced = 0;
+    shadow = require("./intelligence").startShadow((result) => {
+      windows += result.windows;
+      voiced += result.voiced;
+      if (result.prediction) {
+        const { ms, routing } = result.prediction;
+        console.log("[shadow]", { ms, routing, windows, voiced });
+        windows = voiced = 0;
+      }
+    });
+  }
   muted = 0;
   // Started from the bar on a Mac with a notch: the island takes over now
   // the bar has handed the keyboard back.
@@ -3935,7 +4172,7 @@ async function run(input, after) {
   }
   if (live) live.interrupt();
   else cancel();
-  memoryInput = request = input;
+  memoryInput = request = asked = input;
   if (desktopIntent?.kind !== "resume") pendingPlan = null;
   metrics.send(
     "command_started",
