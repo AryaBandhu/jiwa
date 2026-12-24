@@ -75,6 +75,7 @@ const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
 const { OpenAI, Google } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
 const { AIMLAPI, aimlapiModels } = require("./aimlapi");
+const { MartLLM, martllmModels } = require("./martllm");
 const {
   takeProviderEnvironment,
   availableKey,
@@ -1078,6 +1079,7 @@ handle("models", async () => {
     openrouter: async () => (routerList = await catalog()),
     trustedrouter: trustedRouterModels,
     aimlapi: aimlapiModels,
+    martllm: martllmModels,
     vercel: gatewayModels,
     deepseek: async () =>
       deepseekModels(readKey("deepseek", config, safeStorage, providerEnv)),
@@ -3415,6 +3417,7 @@ function connect(voiceSession = false) {
     openrouter: config.routerAudio ? OpenRouter : OpenRouterText,
     trustedrouter: TrustedRouter,
     aimlapi: AIMLAPI,
+    martllm: MartLLM,
     vercel: Vercel,
     deepseek: DeepSeek,
     custom: CustomGateway,
@@ -3668,6 +3671,7 @@ const links = {
   deepseek: "https://platform.deepseek.com/api_keys",
   trustedrouter: "https://trustedrouter.com/console/api-keys",
   aimlapi: "https://aimlapi.com/app/keys",
+  martllm: "https://martllm.com/signup?ref=agent:jiwa&next=/dashboard/keys",
   voiceGuide:
     "https://github.com/" +
     /github\.com\/([^/]+\/[^/.]+)/.exec(

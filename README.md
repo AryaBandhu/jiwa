@@ -67,6 +67,7 @@ On Mac, use the microphone or type on [Home](media/dashboard-dark.png). [More sc
 | OpenAI | [Paid API](https://openai.com/api/pricing/) | [OpenAI keys](https://platform.openai.com/api-keys) |
 | DeepSeek Flash | [Paid API](https://api-docs.deepseek.com/quick_start/pricing/) | [DeepSeek keys](https://platform.deepseek.com/api_keys) |
 | AI/ML API | [Paid API](https://aimlapi.com/ai-ml-api-pricing) | [AI/ML API keys](https://aimlapi.com/app/keys) |
+| MartLLM | [Paid API](https://martllm.com/models?ref=agent:jiwa) | [MartLLM keys](https://martllm.com/signup?ref=agent:jiwa&next=/dashboard/keys) |
 
 - Free quotas vary by model. Check pricing before starting live voice.
 - For OpenRouter, choose a model with image and tool support.

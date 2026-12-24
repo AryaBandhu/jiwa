@@ -151,6 +151,19 @@ const services = [
       },
     ],
   },
+  {
+    name: "MartLLM",
+    key: /^(?:mart|ull)_/,
+    keyPage: "martllm",
+    models: [
+      {
+        connection: "martllm",
+        id: "anthropic/claude-haiku-5.5",
+        name: "Claude Haiku 5.5",
+        detail: terra,
+      },
+    ],
+  },
 ];
 // Services whose whole catalogue can be browsed one level down.
 const browsable = [
@@ -159,6 +172,7 @@ const browsable = [
   "deepseek",
   "trustedrouter",
   "aimlapi",
+  "martllm",
 ];
 const chatModels = [
   {
