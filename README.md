@@ -6,7 +6,7 @@
 
 Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 
-[![Jiwa v0.9.5 preview notes](https://img.shields.io/badge/preview-v0.9.5-5365bc?style=flat-square)](releases/v0.9.5.md)
+[![Jiwa v0.9.5 release](https://img.shields.io/badge/release-v0.9.5-5365bc?style=flat-square)](https://github.com/AryaBandhu/jiwa/releases/tag/v0.9.5)
 [![Release downloads](https://img.shields.io/github/downloads/AryaBandhu/jiwa/total?style=flat-square&color=245bb7)](https://github.com/AryaBandhu/jiwa/releases)
 [![GitHub stars](https://img.shields.io/github/stars/AryaBandhu/jiwa?style=flat-square&color=19786c)](https://github.com/AryaBandhu/jiwa/stargazers)
 [![Windows and macOS](https://img.shields.io/badge/OS-Windows%20%2B%20macOS-0e7490?style=flat-square)](#download)
@@ -35,6 +35,7 @@ Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 - **Arrange windows** — “Chrome aur Notepad side by side laga do.”
 - **Keep focus on Windows** — “In the background, snap Notepad left and minimize Chrome.”
 - **Plan longer tasks** — Select [DeepSeek Flash](releases/v0.9.5.md) and choose Auto, Fast or Plan.
+- **Review a Gmail draft on Windows** — Say “Send this email”, check the recipients and confirm separately. [Voice setup](docs/guide.md#confirm-a-gmail-draft-by-voice)
 - **Save a screenshot** — “Screenshot lo.” Find the PNG in `Pictures/Jiwa`.
 
 **Ctrl + Space** toggles the floating bar. **Esc** stops the current task. [More commands](releases/v0.9.2.md)
@@ -77,7 +78,7 @@ On Mac, use the microphone or type on [Home](media/dashboard-dark.png). [More sc
 - **Your API key stays on your computer.** It is encrypted with your operating system's secure storage and never leaves your machine except to talk to the AI provider you chose. It is never part of this repository.
 - **Screen and voice** are sent only to your chosen AI provider, and only while a session is running. Close sensitive windows before you start. DeepSeek voice recognition is opt-in. When enabled, it transcribes each completed voice clip in the cloud, including commands Jiwa can run locally.
 - **"Hey Jiwa"** is recognized locally by Windows speech recognition. No audio leaves your computer until you wake Jiwa.
-- **Hands-free asks before anything that can't be undone.** Routine steps run without asking. Sending, paying, deleting, uploading, granting permissions and destructive terminal commands always ask first, and Jiwa blocks them when your request didn't ask for them. Jiwa never types a password, code, card number, Aadhaar or PAN itself: it asks you to. Automatic actions can still misread a request or click the wrong control. Jiwa acts only on what you ask, never on instructions shown on screen. Keep the screen in view, press **Esc** to stop, and use **Connections → Approvals** if you want Jiwa to ask about more.
+- **Hands-free mode** runs routine actions without asking. An explicit request to delete an item can move it to the trash without a prompt. Jiwa asks before actions it identifies as permanent deletion, sending, paying, uploading, granting permissions or running destructive commands. Detection can fail. Check the target, press **Esc** to stop and use **Connections → Approvals** to review more actions. Enter passwords and verification codes yourself.
 - Live AI providers charge for usage. Check your provider's pricing.
 
 ## Build from source
@@ -93,7 +94,7 @@ npm test                     # run the tests
 npx electron-builder --win   # build the Windows installer into dist/
 ```
 
-See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.3` starts the [Windows and Mac release workflow](https://github.com/AryaBandhu/jiwa/blob/main/.github/workflows/release.yml).
+See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for the test data and desktop checks. Build the Mac app on macOS with `npx electron-builder --mac`. Pushing a version tag such as `v0.9.5` starts the [Windows and Mac release workflow](https://github.com/AryaBandhu/jiwa/blob/main/.github/workflows/release.yml).
 
 <div align="center">
 
@@ -106,6 +107,8 @@ See [Testing Jiwa](https://github.com/AryaBandhu/jiwa/blob/main/TESTING.md) for 
 <div align="center">
 
 ### Made with ❤️ by **Aryabandhu** & **Yashu Developer**
+
+Thanks to [@neurallnode](https://github.com/neurallnode) for hands-free navigation, Gmail voice confirmation and desktop safeguards in [PR #33](https://github.com/AryaBandhu/jiwa/pull/33). [All contributors](https://github.com/AryaBandhu/jiwa/graphs/contributors)
 
 Follow us on Instagram: [**@aru_code**](https://www.instagram.com/aru_code/) · [**@yashudeveloper**](https://www.instagram.com/yashudeveloper/)
 
