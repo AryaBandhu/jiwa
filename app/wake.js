@@ -40,4 +40,50 @@ class Listener {
     if (prefix && command) return command;
   }
 }
-module.exports = { Listener };
+function readWakePreference(raw) {
+  const text = String(raw || "").trim();
+  if (!text || text === "off") return { mode: "off", provider: null };
+  if (text === "local" || text === "live") return { mode: text, provider: null };
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && (parsed.mode === "local" || parsed.mode === "live")) {
+      return {
+        mode: parsed.mode,
+        provider: typeof parsed.provider === "string" ? parsed.provider : null,
+      };
+    }
+  } catch {}
+  return { mode: "off", provider: null };
+}
+
+function serializeWakePreference(mode, provider = null) {
+  if (mode === "local")
+    return JSON.stringify({ mode: "local", provider: null });
+  if (mode === "live")
+    return JSON.stringify({
+      mode: "live",
+      provider: typeof provider === "string" ? provider : null,
+    });
+  return "off";
+}
+
+function decideWakeRestore(saved, { direct = false, provider = null } = {}) {
+  if (!saved || saved.mode === "off")
+    return { action: "none", mode: "off", needsConfirm: false };
+  if (saved.mode === "local")
+    return { action: "start", mode: "local", needsConfirm: false };
+  if (saved.mode === "live") {
+    if (!direct) return { action: "saved", mode: "live", needsConfirm: false };
+    if (saved.provider && saved.provider === provider)
+      return { action: "start", mode: "live", needsConfirm: false };
+    return { action: "confirm", mode: "live", needsConfirm: true };
+  }
+  return { action: "none", mode: "off", needsConfirm: false };
+}
+
+module.exports = {
+  Listener,
+  readWakePreference,
+  serializeWakePreference,
+  decideWakeRestore,
+};

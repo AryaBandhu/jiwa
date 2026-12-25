@@ -76,6 +76,31 @@ function start(adapter) {
   try {
     sound = fs.readFileSync(soundPath, "utf8") !== "off";
   } catch {}
+  const {
+    Listener,
+    readWakePreference,
+    serializeWakePreference,
+    decideWakeRestore,
+  } = require("./wake");
+  const wakePath = path.join(app.getPath("userData"), "jiwa-wake.txt");
+  let savedWake = { mode: "off", provider: null };
+  let wakeNeedsConfirm = false;
+  try {
+    savedWake = readWakePreference(fs.readFileSync(wakePath, "utf8"));
+  } catch {}
+  const saveWake = (mode, provider = null) => {
+    savedWake =
+      mode === "local" || mode === "live"
+        ? { mode, provider: mode === "live" ? provider : null }
+        : { mode: "off", provider: null };
+    if (savedWake.mode === "off") wakeNeedsConfirm = false;
+    try {
+      fs.writeFileSync(
+        wakePath,
+        serializeWakePreference(savedWake.mode, savedWake.provider),
+      );
+    } catch {}
+  };
   let listener,
     wakeState = "off",
     // "live" or "local" while the person wants Hey Jiwa. An AI voice session
@@ -87,6 +112,9 @@ function start(adapter) {
     ...adapter.state(),
     theme: nativeTheme.themeSource,
     wake: wakeState,
+    savedWake: savedWake.mode,
+    wakeProvider: savedWake.provider,
+    wakeNeedsConfirm,
     sound,
     // Hey Jiwa, dictation and spoken replies use Windows speech.
     windows,
@@ -149,6 +177,9 @@ function start(adapter) {
           );
         };
         if (line === "READY") {
+          // Persist newly enabled mode only after the listener is ready.
+          wakeNeedsConfirm = false;
+          saveWake(cloud ? "live" : "local", cloud ? adapter.state().provider : null);
           standby();
           return;
         }
@@ -676,7 +707,8 @@ function start(adapter) {
       return state();
     }
     if (op === "wake") {
-      if (listener) {
+      if (data === "off" || listener) {
+        saveWake("off");
         halt();
         return;
       }
@@ -748,6 +780,23 @@ function start(adapter) {
     // At login keep the real dashboard available without taking focus.
     else if (windows && !adapter.trayOnly) w.minimize();
     notify("ready", "Windows controller ready");
+    if (windows) {
+      const decision = decideWakeRestore(savedWake, adapter.state());
+      if (decision.action === "start") {
+        enableWake(decision.mode === "live");
+      } else if (decision.action === "confirm") {
+        wakeNeedsConfirm = true;
+        notify(
+          "wake",
+          "Saved Hey Jiwa live wake was enabled for a different provider. Confirm before re-enabling.",
+        );
+      } else if (decision.action === "saved") {
+        notify(
+          "wake",
+          "Saved Hey Jiwa live wake is paused until a direct voice provider is connected.",
+        );
+      }
+    }
   });
   w.loadFile(path.join(__dirname, "jiwa.html"));
   const occupied = () =>

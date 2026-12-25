@@ -383,7 +383,11 @@ function paint(d) {
   if (micModel && micModel !== d.model)
     $("detail").textContent = "Text: " + d.model + " · Voice: " + micModel;
   for (const b of all("[data-start]"))
-    b.textContent = wake ? "Turn off Hey Jiwa" : "Enable “Hey Jiwa”";
+    b.textContent = wake
+      ? "Turn off Hey Jiwa"
+      : d.savedWake && d.savedWake !== "off"
+        ? "Turn off saved Hey Jiwa"
+        : "Enable “Hey Jiwa”";
   $("mode").disabled = wake;
   $("liveReplies").checked = d.liveReplies !== false;
   if (heard) $("hint").textContent = "Heard · " + heard;
@@ -466,6 +470,8 @@ const dialog = document.querySelector("dialog");
 for (const b of all("[data-start]"))
   b.onclick = () => {
     if (current.wake !== "off") return action("stop");
+    if (current.savedWake && current.savedWake !== "off")
+      return action("wake", "off");
     if ($("mode").value === "live" && !current.direct) {
       toast("Select a direct voice model first.");
       tab("models");
@@ -473,8 +479,8 @@ for (const b of all("[data-start]"))
     }
     $("consent").textContent =
       $("mode").value === "live"
-        ? "Windows listens locally. Hey Jiwa followed by a listed shortcut runs it automatically. Nearby voices can trigger actions. Hey Jiwa alone starts sharing microphone audio and the primary display with your AI provider. Usage may cost money."
-        : "Your mic stays on locally until Stop. After “Hey Jiwa”, recognized app and navigation commands run automatically. Nearby voices can trigger actions. Say “go to sleep” for standby.";
+        ? "Windows listens locally. Hey Jiwa followed by a listed shortcut runs it automatically. Nearby voices can trigger actions. Hey Jiwa alone starts sharing microphone audio and the primary display with your AI provider. Usage may cost money. This choice is saved after the listener is ready and resumes at startup (changing providers asks for confirmation)."
+        : "Your mic stays on locally until Stop. After “Hey Jiwa”, recognized app and navigation commands run automatically. Nearby voices can trigger actions. Say “go to sleep” for standby. This choice is saved after the listener is ready and resumes at startup.";
     dialog.showModal();
   };
 $("cancel").onclick = () => dialog.close();
