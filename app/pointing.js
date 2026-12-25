@@ -5,16 +5,17 @@ const IDLE_TIMEOUT = 120000;
 const MAX_PIXELS = 4_000_000;
 
 // Accept only an unambiguous, complete label. Never turn a match into input.
-function matchLabel(words, target, width, height) {
+function matchLabel(words, target, width, height, { near } = {}) {
   const clean = (text) =>
     text
+      .normalize("NFC")
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
       .trim();
   const full = clean(target).replace(/^(?:the )/, "");
   // "the copy link" may name a "Copy link" control or a "Copy" link.
   const names = [full, full.replace(/ (?:button|tab|link)$/, "")];
-  if (names[1].length < 2 || /[^\x00-\x7f]/.test(target)) return null;
+  if (names[1].length < 2) return null;
   const matches = [];
   let line = [];
   for (const word of words) {
@@ -45,7 +46,33 @@ function matchLabel(words, target, width, height) {
     }
     line = [];
   }
-  return matches.length === 1 ? matches[0] : null;
+  if (matches.length === 1) return matches[0];
+  if (
+    matches.length > 1 &&
+    near &&
+    Number.isFinite(near.x) &&
+    Number.isFinite(near.y) &&
+    near.x >= 0 &&
+    near.x <= 1000 &&
+    near.y >= 0 &&
+    near.y <= 1000
+  ) {
+    let best = null;
+    let minDist = Infinity;
+    let tied = false;
+    for (const m of matches) {
+      const dist = Math.hypot(m.x - near.x, m.y - near.y);
+      if (Math.abs(dist - minDist) < 1e-9) {
+        tied = true;
+      } else if (dist < minDist) {
+        minDist = dist;
+        best = m;
+        tied = false;
+      }
+    }
+    return tied ? null : best;
+  }
+  return null;
 }
 
 function decodeFrame(frame) {
