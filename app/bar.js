@@ -524,6 +524,16 @@ document.onkeydown = (e) => {
     refresh();
   } else sky.send("hide");
 };
+
+// The bar floats above every other app, so an open Settings sheet must not
+// stay there once the user clicks away to another app, such as the browser.
+// Escape only reaches the bar while it is focused, so collapse the sheet
+// back to the pill on blur instead of leaving it covering that app.
+window.addEventListener("blur", () => {
+  if ($("settings").hidden || voice || busy || mode !== "idle") return;
+  closeSettings();
+});
+
 function capture() {
   if (opening) return opening;
   const v = displayVersion;
