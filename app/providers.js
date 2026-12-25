@@ -75,7 +75,7 @@ const defaults = {
   openrouter: "openai/gpt-6.1-terra",
   trustedrouter: "anthropic/claude-haiku-5.5",
   aimlapi: "openai/gpt-6.1-terra",
-  martllm: "anthropic/claude-haiku-5.5",
+  martllm: "deepseek/deepseek-v4.1-flash",
   gemini: liveModels.gemini[0],
   routerlive: liveModels.routerlive[0],
   here: "qwen3-vl-2b",

@@ -158,8 +158,8 @@ const services = [
     models: [
       {
         connection: "martllm",
-        id: "anthropic/claude-haiku-5.5",
-        name: "Claude Haiku 5.5",
+        id: "deepseek/deepseek-v4.1-flash",
+        name: "DeepSeek V4.1 Flash",
         detail: terra,
       },
     ],
