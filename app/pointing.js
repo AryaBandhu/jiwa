@@ -47,13 +47,30 @@ function matchLabel(words, target, width, height, { near } = {}) {
     line = [];
   }
   if (matches.length === 1) return matches[0];
-  if (matches.length > 1 && near && Number.isFinite(near.x) && Number.isFinite(near.y)) {
-    return matches.reduce((best, m) =>
-      Math.hypot(m.x - near.x, m.y - near.y) <
-      Math.hypot(best.x - near.x, best.y - near.y)
-        ? m
-        : best,
-    );
+  if (
+    matches.length > 1 &&
+    near &&
+    Number.isFinite(near.x) &&
+    Number.isFinite(near.y) &&
+    near.x >= 0 &&
+    near.x <= 1000 &&
+    near.y >= 0 &&
+    near.y <= 1000
+  ) {
+    let best = null;
+    let minDist = Infinity;
+    let tied = false;
+    for (const m of matches) {
+      const dist = Math.hypot(m.x - near.x, m.y - near.y);
+      if (Math.abs(dist - minDist) < 1e-9) {
+        tied = true;
+      } else if (dist < minDist) {
+        minDist = dist;
+        best = m;
+        tied = false;
+      }
+    }
+    return tied ? null : best;
   }
   return null;
 }
