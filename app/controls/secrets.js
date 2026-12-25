@@ -5,7 +5,7 @@
 // Words that say the request carries a secret. “pin” and “pan” alone are
 // everyday words (a pin code, a frying pan), so they need company.
 const secretWords =
-  /(?<![\p{L}\p{N}])(?:password|passcode|passwd|pass ?word|otp|one[- ]time (?:password|code)|verification code|security code|cvv|cvc|card number|aadhaa?r|pan (?:card|number)|(?:atm|upi|card|bank|debit|credit|mpin) pin|pin number|mpin|पासवर्ड|ओटीपी|आधार|पैन (?:कार्ड|नंबर)|पिन नंबर)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:password|passcode|passwd|pass ?word|otp|one[- ]time (?:password|code)|verification code|security code|cvv|cvc|card number|aadhaa?r|pan (?:card|number)|(?:atm|upi|card|bank|debit|credit|mpin) pin|pin number|mpin|पासवर्ड|ओटीपी|आधार|पैन (?:कार्ड|नंबर)|पिन नंबर|পাস(?:ও|উ)(?:\u09df|য\u09bc)ার্ড|ওটিপি|আধার|প্যান (?:কার্ড|নম্বর|নাম্বার)|পিন (?:নম্বর|নাম্বার))(?![\p{L}\p{N}])/iu;
 
 function luhn(digits) {
   let sum = 0;

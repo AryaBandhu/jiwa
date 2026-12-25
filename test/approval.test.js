@@ -40,6 +40,24 @@ test("buttons that pay, send or delete ask, whatever the model says", () => {
     ["Remove this device", "delete"],
     ["Delete forever", "delete"],
     ["अनुमति दें", "agree"],
+    ["Pathao", "send"],
+    ["Pathiye dao", "send"],
+    ["Joma din", "send"],
+    ["Kinun", "pay"],
+    ["Porishodh", "pay"],
+    ["Muche felo", "delete"],
+    ["Onumoti", "agree"],
+    ["পাঠান", "send"],
+    ["পাঠিয়ে দিন", "send"],
+    ["পাঠিয়ে দিন", "send"],
+    ["জমা দিন", "send"],
+    ["কিনুন", "pay"],
+    ["পরিশোধ করুন", "pay"],
+    ["পেমেন্ট করুন", "pay"],
+    ["মুছুন", "delete"],
+    ["মুছে ফেলুন", "delete"],
+    ["অনুমতি দিন", "agree"],
+    ["নাম পরিবর্তন", "move"],
   ])
     assert.equal(cost(click("none"), { item: item(name) }), kind, name);
 });
@@ -63,6 +81,11 @@ test("ordinary clicks and typing don’t ask", () => {
     "Remove from cart",
     "Hatao",
     "हटाएं",
+    "Sorao",
+    "সরান",
+    "কেনাকাটা",
+    "অর্ডার ইতিহাস",
+    "পেমেন্ট ইতিহাস",
   ])
     assert.equal(cost(click(), { item: item(name) }), null, name);
   assert.equal(cost(click("none"), { item: item("Search") }), null);

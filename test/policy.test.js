@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  permanent,
   consequential,
   consequence,
   decide,
@@ -106,4 +107,42 @@ test("hands-free asks for every lasting action and nothing routine", () => {
   assert.equal(guard.asks({ action: "click", effect: "none" }, null, "move"), false);
   assert.equal(guard.asks({ action: "type", text: "npm test\n" }, null, "run"), false);
   assert.equal(guard.asks({ action: "type", text: "rm -rf x\n" }, null, "run"), true);
+});
+
+test("Bengali and Banglish permanent deletes and policies are enforced", () => {
+  const click = { action: "click", x: 5, y: 5, effect: "delete" };
+  for (const label of [
+    "Chirotore delete",
+    "Sthayibhabe muchun",
+    "চিরতরে মুছুন",
+    "স্থায়ীভাবে মুছে ফেলুন",
+    "স্থায়িভাবে ডিলিট",
+    "ট্র্যাশ খালি করুন",
+  ]) {
+    assert.equal(permanent(click, { name: label }), true, label);
+    assert.deepEqual(
+      decide("delete", scope("eta muche felo"), {
+        handsFree: true,
+        step: click,
+        item: { name: label },
+      }),
+      { decision: "ask" },
+      label,
+    );
+  }
+  assert.deepEqual(
+    decide("delete", scope("eta muche felo"), {
+      handsFree: true,
+      step: click,
+      item: { name: "মুছুন" },
+    }),
+    { decision: "go" },
+  );
+  assert.deepEqual(decide("send", scope("pathio na")), {
+    decision: "block",
+    why: "refused",
+  });
+  assert.deepEqual(decide("send", scope("পাঠিয়ে দাও")), {
+    decision: "ask",
+  });
 });

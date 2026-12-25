@@ -16,6 +16,10 @@ test("a password or code the person dictated is theirs to type", () => {
   assert.equal(secretText("hunter22", "mera password hunter22 daal do"), "dictated");
   assert.equal(secretText("482913", "OTP 482913 bhar do"), "dictated");
   assert.equal(secretText("482913", "ओटीपी 482913 भर दो"), "dictated");
+  assert.equal(secretText("482913", "ওটিপি 482913 দিয়ে দাও"), "dictated");
+  assert.equal(secretText("hunter22", "আমার পাসওয়ার্ড hunter22 লেখো"), "dictated");
+  assert.equal(secretText("hunter22", "আমার পাসওয়ার্ড hunter22 লেখো"), "dictated");
+  assert.equal(secretText("7391", "পিন নম্বর 7391 দাও"), "dictated");
   // Words from a request that only mentions passwords are still fine to type.
   assert.equal(secretText("See you Friday", "password reset mail ka reply likho"), null);
   assert.equal(secretText("Riya", "Riya ko mail bhej do"), null);
