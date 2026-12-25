@@ -23,9 +23,9 @@ Control your Windows PC or Mac by voice in **Hindi, English or Hinglish**.
 [![Download Jiwa for Windows](https://img.shields.io/badge/Download-Windows-125bcb?style=for-the-badge)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Setup.exe)
 [![Download Jiwa for Mac](https://img.shields.io/badge/Download-Mac%20%C2%B7%20Apple%20silicon-282d40?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Mac-AppleSilicon.dmg)
 
-[Windows portable ZIP](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Portable.zip) · [All releases](https://github.com/AryaBandhu/jiwa/releases) · [Installation & permissions](docs/guide.md#first-launch)
+[Windows portable ZIP](https://github.com/AryaBandhu/jiwa/releases/latest/download/Jiwa-Windows-Portable.zip) · [Linux AppImage & tar.gz](https://github.com/AryaBandhu/jiwa/releases/latest) · [All releases](https://github.com/AryaBandhu/jiwa/releases) · [Installation & permissions](docs/guide.md#first-launch)
 
-<sub>Latest published build · Windows 10/11 x64 (unsigned) · Apple silicon Mac (not notarized)</sub>
+<sub>Latest published build · Windows 10/11 x64 (unsigned) · Apple silicon Mac (not notarized) · Linux x64 (AppImage / tar.gz; Windows PowerShell wake/dictation scripts are Windows-only)</sub>
 
 ## What you can do in v0.9.5
 
