@@ -13,6 +13,7 @@ const names = {
   openrouter: "OpenRouter",
   trustedrouter: "TrustedRouter",
   aimlapi: "AI/ML API",
+  martllm: "MartLLM",
   routerlive: "OpenRouter",
   gemini: "Google",
 };
@@ -27,6 +28,7 @@ const slots = {
   openrouter: "routerSecret",
   trustedrouter: "trustedRouterSecret",
   aimlapi: "aimlapiSecret",
+  martllm: "martllmSecret",
   routerlive: "routerSecret",
   gemini: "geminiSecret",
 };
@@ -40,6 +42,7 @@ const variables = {
   openrouter: "OPENROUTER_API_KEY",
   trustedrouter: "TRUSTEDROUTER_API_KEY",
   aimlapi: "AIMLAPI_API_KEY",
+  martllm: "MARTLLM_API_KEY",
   routerlive: "OPENROUTER_API_KEY",
   gemini: "GEMINI_API_KEY",
 };
@@ -72,6 +75,7 @@ const defaults = {
   openrouter: "openai/gpt-6.1-terra",
   trustedrouter: "anthropic/claude-haiku-5.5",
   aimlapi: "openai/gpt-6.1-terra",
+  martllm: "deepseek/deepseek-v4.1-flash",
   gemini: liveModels.gemini[0],
   routerlive: liveModels.routerlive[0],
   here: "qwen3-vl-2b",
@@ -91,6 +95,7 @@ function availableKey(config, env = process.env) {
     "deepseek",
     "trustedrouter",
     "aimlapi",
+    "martllm",
   ].find((id) => env[variables[id]] || config[slots[id]]);
 }
 function modelSettings(config, env = process.env) {
@@ -210,22 +215,31 @@ function saveConfig(config, prefs, storage, env = process.env) {
         key.startsWith("sk-tr-v1-")
       )
         throw Error("Choose TrustedRouter for this key.");
+      if (id !== "martllm" && id !== "custom" && /^(?:mart|ull)_/.test(key))
+        throw Error("Choose MartLLM for this key.");
       if (id !== "vercel" && id !== "custom" && /^vck[_-]/.test(key))
         throw Error("Choose Vercel AI Gateway for this key.");
       if (id === "vercel" && /^(sk-|AIza|AQ\.|vcp_)/.test(key))
         throw Error("Use a Vercel AI Gateway API key.");
       if (
-        ["openai", "api", "deepseek", "trustedrouter", "aimlapi"].includes(
-          id,
-        ) &&
+        [
+          "openai",
+          "api",
+          "deepseek",
+          "trustedrouter",
+          "aimlapi",
+          "martllm",
+        ].includes(id) &&
         key.startsWith("sk-or-")
       )
         throw Error("Choose OpenRouter for this key.");
       if (
         (["deepseek", "trustedrouter"].includes(id) &&
           key.startsWith("sk-proj-")) ||
-        // Every OpenAI key that ai.js recognizes, so none reaches AI/ML API.
-        (id === "aimlapi" && /^sk-(?:proj|svcacct|admin)-/.test(key))
+        // Every OpenAI key that ai.js recognizes, so none reaches AI/ML API
+        // or MartLLM.
+        (["aimlapi", "martllm"].includes(id) &&
+          /^sk-(?:proj|svcacct|admin)-/.test(key))
       )
         throw Error("Choose OpenAI for this key.");
       if (slot === "routerSecret" && !key.startsWith("sk-or-"))
@@ -233,9 +247,14 @@ function saveConfig(config, prefs, storage, env = process.env) {
       if (["gemini", "google"].includes(id) && key.startsWith("sk-"))
         throw Error("Use a Gemini API key from Google AI Studio.");
       if (
-        ["openai", "api", "deepseek", "trustedrouter", "aimlapi"].includes(
-          id,
-        ) &&
+        [
+          "openai",
+          "api",
+          "deepseek",
+          "trustedrouter",
+          "aimlapi",
+          "martllm",
+        ].includes(id) &&
         /^(AIza|AQ\.)/.test(key)
       )
         throw Error("Choose Google for this key.");
