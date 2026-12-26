@@ -188,19 +188,22 @@ class ChatCompletions {
           turn.signal,
           AbortSignal.timeout(90000),
         ]);
-        const res = await this.request(endpoint, {
-          method: "POST",
-          redirect: "error",
-          signal: requestSignal,
-          headers: {
-            ...(this.key ? { Authorization: "Bearer " + this.key } : {}),
-            "Content-Type": "application/json",
-            ...this.constructor.headers,
-          },
-          body: JSON.stringify(this.payload(messages, dialogue, task)),
-        }).catch((e) => {
-          throw Error(this.failure(e));
-        });
+        const post = () =>
+          this.request(endpoint, {
+            method: "POST",
+            redirect: "error",
+            signal: requestSignal,
+            headers: {
+              ...(this.key ? { Authorization: "Bearer " + this.key } : {}),
+              "Content-Type": "application/json",
+              ...this.constructor.headers,
+            },
+            body: JSON.stringify(this.payload(messages, dialogue, task)),
+          }).catch((e) => {
+            throw Error(this.failure(e));
+          });
+        let res = await post();
+        if (this.withoutFast?.(res)) res = await post();
         if (!res.ok)
           throw Error(
             {

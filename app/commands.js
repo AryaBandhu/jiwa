@@ -5,6 +5,7 @@ const { tabCommand, validateTab } = require("./browser-tabs");
 const { windowsApps, isWindowsApp } = require("./windows-apps");
 const windows = require("./window-control");
 const { fileActions, validateFile } = require("./task-files");
+const { marks, isMark, validateMark } = require("./marks");
 const folders = ["desktop", "downloads", "documents", "pictures", "videos"];
 const programs = {
   calendar: ["Calendar", "outlookcal:"],
@@ -455,9 +456,7 @@ const actions = [
   "scroll",
   "press",
   "type",
-  "label",
-  "box",
-  "line",
+  ...marks,
   "copy_region",
   "record",
   "wait",
@@ -486,6 +485,8 @@ const tool = {
             y: number,
             w: number,
             h: number,
+            x2: number,
+            y2: number,
             text: {
               type: "string",
               description:
@@ -497,7 +498,7 @@ const tool = {
             target: {
               type: "string",
               description:
-                "For clicks: the visible text or accessible name of the element to click, e.g. Search or Subscribe. Used to land exactly on it.",
+                "For clicks and drawings: the visible text or accessible name of the element, e.g. Search or Subscribe. Used to land exactly on it.",
             },
             dy: {
               type: "integer",
@@ -591,7 +592,7 @@ function validate(steps, desktopTools = false) {
               .trim()
               .slice(0, 120)
           : "";
-      if (target && a.includes("click")) s.target = target;
+      if (target && (a.includes("click") || isMark(s))) s.target = target;
       else delete s.target;
     }
     if (a === "focus") {
@@ -625,16 +626,13 @@ function validate(steps, desktopTools = false) {
       (!Number.isInteger(s.seconds) || s.seconds < 1 || s.seconds > 15)
     )
       throw Error("Record 1–15 seconds");
-    if (
-      ["move", "label", "line", "box", "copy_region"].includes(a) ||
-      x != null ||
-      y != null
-    ) {
+    if (isMark(s)) validateMark(s);
+    else if (["move", "copy_region"].includes(a) || x != null || y != null) {
       if (![x, y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1000))
         throw Error("Invalid position");
     }
     if (
-      ["box", "line", "copy_region"].includes(a) &&
+      a === "copy_region" &&
       (![w, h].every((n) => Number.isFinite(n) && n > 0) ||
         x + w > 1000 ||
         y + h > 1000)

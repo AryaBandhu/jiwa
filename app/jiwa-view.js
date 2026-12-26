@@ -192,6 +192,10 @@ function paint(d) {
           ? "Current shortcut · " + d.shortcut
           : "Use Floating bar in the sidebar.");
   $("desktopCard").hidden = d.provider === "minicpm";
+  $("openaiCard").hidden = d.provider !== "openai";
+  $("openaiFast").checked = !!d.openaiFast;
+  $("openaiFast").disabled = !!d.active;
+  paintTiming(d.timing);
   $("deepseekCard").hidden = d.provider !== "deepseek";
   $("deepseekMode").value = d.deepseekMode || "auto";
   $("deepseekMode").disabled = !!d.active;
@@ -420,6 +424,30 @@ async function action(op, data) {
     return false;
   }
 }
+const seconds = (ms) => (ms / 1000).toFixed(2) + " s";
+function paintTiming(t) {
+  $("timingCard").hidden = !t;
+  if (!t) return;
+  // Waiting includes reading the screen, so show that part on its own.
+  const parts = (run) =>
+    (run.local ? "on this device " : "AI ") +
+    seconds(run.wait - run.look) +
+    " · screen " +
+    seconds(run.look) +
+    " · action " +
+    seconds(run.act);
+  $("timingLast").textContent = "Last action · " + parts(t.last);
+  $("timingUsual").textContent = [
+    t.ai && "Usual with AI (" + t.ai.count + ") · " + parts(t.ai),
+    t.local &&
+      "Usual without AI (" +
+        t.local.count +
+        ") · " +
+        parts({ ...t.local, local: true }),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 pilot.watch(paint);
 for (const id of ["deepseekAudio", "deepseekMode"])
   $(id).onchange = async () => {
@@ -428,6 +456,10 @@ for (const id of ["deepseekAudio", "deepseekMode"])
     )
       await action("state");
   };
+$("openaiFast").onchange = async () => {
+  if (!(await action("openaiFast", $("openaiFast").checked)))
+    await action("state");
+};
 $("chatAudio").onchange = async () => {
   if (!(await action("chatAudio", $("chatAudio").checked)))
     await action("state");

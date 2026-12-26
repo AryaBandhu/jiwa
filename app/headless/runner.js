@@ -8,6 +8,7 @@ const {
   typeWindowsText,
 } = require("../input-guard");
 const { createOpen } = require("./open");
+const { marks } = require("../marks");
 
 // Both need Electron (desktop capture and the image clipboard).
 const unsupported = [
@@ -16,7 +17,6 @@ const unsupported = [
   ...require("../task-files").fileActions,
   ...require("../window-control").operations,
 ];
-const marks = ["label", "box", "line"];
 
 function toScreen(bounds, { x, y }) {
   return {
@@ -127,8 +127,18 @@ function createRunner({
       let observed;
       if (!marks.includes(a) && a !== "open") observed = await check();
       if (marks.includes(a)) {
+        // This runner can't read control names, so a mark needs a position.
+        if (s.x == null) throw Error("Give a position for this mark.");
         const { action, x, y, w, h, text } = s;
-        onMark({ action, x, y, w, h, text });
+        onMark({
+          action,
+          x,
+          y,
+          w,
+          h,
+          text,
+          ...(s.x2 != null && { x2: s.x2, y2: s.y2 }),
+        });
         continue;
       }
       if (a === "open") {
