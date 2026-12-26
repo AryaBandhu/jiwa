@@ -87,12 +87,22 @@ class OpenAI extends WhisperGateway {
       store: false,
       reasoning: { effort: "low" },
       parallel_tool_calls: false,
+      // Costs more per request, so only when the person turned it on.
+      ...(this.fast === true ? { service_tier: "fast" } : {}),
       instructions: messages.find(({ role }) => role === "system")?.content,
       input: input(messages),
       tools: dialogue
         ? undefined
         : [{ type: "function", name, description, parameters, strict: false }],
     };
+  }
+  // Not every model or account has Fast mode. A refused request did nothing,
+  // so send it once more at the normal speed and stay there.
+  withoutFast(response) {
+    if (this.fast !== true || response.status !== 400) return false;
+    this.fast = false;
+    response.body?.cancel().catch(() => {});
+    return true;
   }
   read(response, signal, onText) {
     return readResponse(response, signal, onText);

@@ -604,6 +604,7 @@ function start(adapter) {
         "chatAudio",
         "deepseekAudio",
         "deepseekMode",
+        "openaiFast",
         "shareControls",
         "micDevice",
       ].includes(op)

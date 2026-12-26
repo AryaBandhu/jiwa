@@ -165,3 +165,66 @@ test("OpenAI and Google only get the words, never the recording", async () => {
     assert(!sent[0].includes("YXVkaW8="));
   }
 });
+
+test("Fast mode is sent only when it was turned on", async () => {
+  for (const [fast, tier] of [
+    [undefined, undefined],
+    [false, undefined],
+    [true, "fast"],
+  ]) {
+    const bodies = [];
+    const { bot, log } = client(
+      async (_, init) => {
+        bodies.push(JSON.parse(init.body));
+        return stream(completed(message("Finished")));
+      },
+      { fast },
+    );
+    await bot.ask("Scroll to the end of the page");
+    assert.deepEqual(log.errors, []);
+    assert.deepEqual(
+      bodies.map((b) => b.service_tier),
+      [tier],
+    );
+  }
+});
+
+test("a model without Fast mode continues at the normal speed", async () => {
+  const tiers = [];
+  const { bot, log } = client(
+    async (_, init) => {
+      const { service_tier } = JSON.parse(init.body);
+      tiers.push(service_tier);
+      return service_tier
+        ? new Response("{}", { status: 400 })
+        : stream(completed(message("Finished")));
+    },
+    { fast: true },
+  );
+  await bot.ask("Scroll to the end of the page");
+  await bot.ask("Scroll to the end of the page");
+  assert.deepEqual(log.errors, []);
+  assert.deepEqual(log.done, ["Finished", "Finished"]);
+  assert.deepEqual(tiers, ["fast", undefined, undefined]);
+});
+
+test("other refusals are reported once and never retried", async () => {
+  for (const [status, fast] of [
+    [401, true],
+    [429, true],
+    [500, true],
+    [400, false],
+  ]) {
+    let count = 0;
+    const { bot, log } = client(
+      async () => {
+        count++;
+        return new Response("{}", { status });
+      },
+      { fast },
+    );
+    await bot.ask("Scroll to the end of the page");
+    assert.equal(count, 1, String(status));
+    assert.equal(log.errors.length, 1);
+  }
+});

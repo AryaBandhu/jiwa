@@ -726,3 +726,6 @@ label {
 #jobAt {
   min-width: 205px;
 }
+#timingUsual {
+  white-space: pre-line;
+}
