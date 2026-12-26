@@ -56,7 +56,7 @@ function consequence(step, kind, { command } = {}) {
 
 // Deletes that skip the Trash or Bin, or clear everything at once.
 const forever =
-  /forever|permanent|empty (?:the )?(?:trash|bin|recycle bin)|(?:delete|clear|remove) (?:all|everything)|wipe|destroy|हमेशा के लिए|स्थायी|永久|영구/i;
+  /forever|permanent|empty (?:the )?(?:trash|bin|recycle bin)|(?:delete|clear|remove) (?:all|everything)|wipe|destroy|हमेशा के लिए|स्थायी|chirodiner jon(?:yo|no)|chirotore|sthayibhabe|চিরতরে|চিরদিনের জন্য|স্থা(?:\u09df|য\u09bc)[ীি]ভাবে|ট্র্যাশ খালি|永久|영구/i;
 function permanent(step, item) {
   if (step.action === "press") return /(?:^|\+)shift\+delete$|^shift\+delete$/i.test(step.text || "");
   return forever.test(item?.name || "") || forever.test(step.target || "");
