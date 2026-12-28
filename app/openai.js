@@ -96,12 +96,18 @@ class OpenAI extends WhisperGateway {
         : [{ type: "function", name, description, parameters, strict: false }],
     };
   }
-  // Not every model or account has Fast mode. A refused request did nothing,
-  // so send it once more at the normal speed and stay there.
-  withoutFast(response) {
+  // Only an explicit tier rejection justifies resending the request.
+  // Other failures go through the usual status handling without exposing
+  // the provider's response body.
+  async withoutFast(response, signal) {
     if (this.fast !== true || response.status !== 400) return false;
+    const body = await response.json().catch(() => null);
+    const tierRejected =
+      body?.error?.param === "service_tier" ||
+      body?.error?.code === "invalid_service_tier" ||
+      body?.error?.code === "unsupported_service_tier";
+    if (!tierRejected || signal.aborted) return false;
     this.fast = false;
-    response.body?.cancel().catch(() => {});
     return true;
   }
   read(response, signal, onText) {

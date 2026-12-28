@@ -1323,6 +1323,11 @@ function clearOverlay() {
   drawings.clear();
 }
 function cancel() {
+  // A new request can start before the cancelled batch unwinds.
+  if (executing === epoch) {
+    timing.ended(false);
+    timing.idle();
+  }
   shadow?.clear();
   attempts.clear();
   if (planProgress) showPlan(null);
@@ -2093,19 +2098,21 @@ async function performSingle(task) {
   acted = true;
   return runBatch([{ action: "layout", task }], true);
 }
-async function act(steps, localOnly = false, expectedWindow) {
+async function act(steps, localOnly = false, options) {
   validate(steps, deepSeekBatches.has(steps));
   if (!steps.every((s) => s.action === "wait" || isMark(s)))
     acted = true;
-  return runBatch(steps, localOnly, undefined, expectedWindow);
+  return runBatch(steps, localOnly, undefined, options);
 }
 // A workflow resolves names as the desktop changes. Keep ownership of the
 // desktop and the expected pointer for the entire sequence, including waits.
-async function runBatch(steps, localOnly, resolveStep, expectedWindow) {
+async function runBatch(steps, localOnly, resolveStep, options = {}) {
   if (executing === epoch || reviewing())
     throw Error("Paused · Another action is pending.");
   const token = (executing = epoch);
-  timing.started(localOnly);
+  // Named local controls still need the full targeting and review path.
+  timing.started(!options.providerUsed);
+  let outcome;
   try {
     // A named control uses the early look itself. Any other action has to
     // wait until the reader is free, or its own checks would get no answer.
@@ -2114,10 +2121,18 @@ async function runBatch(steps, localOnly, resolveStep, expectedWindow) {
       await reading;
       if (token !== epoch) throw Error("Cancelled");
     }
-    return await execute(steps, localOnly, resolveStep, expectedWindow);
+    outcome = await execute(
+      steps,
+      localOnly,
+      resolveStep,
+      options.expectedWindow,
+    );
+    return outcome.result;
   } finally {
-    timing.ended();
-    if (executing === token) executing = undefined;
+    if (executing === token) {
+      timing.ended(token === epoch && outcome?.completed === true);
+      executing = undefined;
+    }
   }
 }
 async function keyboardTarget(signal, expected, check) {
@@ -2140,6 +2155,10 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
   const mode = pointerMode(config.pointerMode);
   let last = await cursor(),
     result = "";
+  // Recovery messages are normal return values for the caller, but they
+  // do not mean an action completed.
+  const incomplete = (result) => ({ result, completed: false });
+  let performed = false;
   const check = async (reviewed = false) => {
     if (token !== epoch) throw Error("Cancelled");
     const current = await cursor();
@@ -2284,7 +2303,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
               completed: total,
               outcome: "verified",
             });
-          return outcome;
+          return { result: outcome, completed: true };
         } catch (error) {
           if (!single || token !== epoch || stoppedByPerson(error)) throw error;
           const count = Number(
@@ -2300,9 +2319,11 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
             stopped: true,
             outcome: count ? "partial" : "blocked",
           });
-          return /^Incomplete/.test(error.message)
-            ? error.message
-            : "Incomplete · " + error.message;
+          return incomplete(
+            /^Incomplete/.test(error.message)
+              ? error.message
+              : "Incomplete · " + error.message,
+          );
         }
       }
       if (a === "minimize_all") {
@@ -2314,12 +2335,14 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         if (mac) {
           if (!systemPreferences.isTrustedAccessibilityClient(false))
             throw Error("Allow Accessibility in Settings to minimize apps.");
-          return await require("./mac-layout").minimizeMacWindows(
+          result = await require("./mac-layout").minimizeMacWindows(
             desktop(),
             ensure,
           );
+        } else {
+          result = await minimizeAll({ check: ensure });
         }
-        return await minimizeAll({ check: ensure });
+        return { result, completed: true };
       }
       let launched = false;
       if (a === "new_tab") {
@@ -2493,6 +2516,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
             });
       if (token !== epoch) throw Error("Cancelled");
       approved = !!before.reviewed;
+      if (a !== "wait" && !isMark(s)) performed = true;
       // The guard looked again and found the named control somewhere else.
       if (before.step) s = before.step;
       const hover = !!resolveStep && a === "move" && s.namedHover === true;
@@ -2735,9 +2759,10 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         // The person can keep using the mouse while Jiwa finds the control.
         const placed = localOnly ? s : await guard.placeMark(s);
         if (token !== epoch) throw Error("Cancelled");
-        if (placed) mark(placed);
-        else
-          result = [result, notDrawn(s.target)].filter(Boolean).join(" ");
+        if (placed) {
+          mark(placed);
+          performed = true;
+        } else result = [result, notDrawn(s.target)].filter(Boolean).join(" ");
         continue;
       }
       if (a === "copy_region") {
@@ -2758,7 +2783,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
       if (a === "record") {
         ui("record", s.seconds);
         const data = await media("record", s.seconds);
-        if (token !== epoch) return;
+        if (token !== epoch) return incomplete();
         const file = path.join(
           app.getPath("videos"),
           "Opensky-" + Date.now() + ".webm",
@@ -2830,13 +2855,14 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
           isWindowsApp(s.text) &&
           knownWindow(s.text)
         ) {
-          return (
+          return incomplete(
             "Could not verify that " +
             s.text +
             " is in front. Is the requested window visible?"
           );
         }
         if (opened?.ok === false) {
+          performed = false;
           const values = { name: s.text, found: opened.found };
           const note = localOnly
             ? tr("{found} opened instead of {name}", values)
@@ -3271,12 +3297,14 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         // A failed visual verification cannot tell us whether the native
         // click succeeded. Block this attempt from being replayed.
         guard.uncertainClick();
-        return "The click may have been sent but its result could not be confirmed. Do not repeat it. Inspect the new screenshot before continuing.";
+        return incomplete(
+          "The click may have been sent but its result could not be confirmed. Do not repeat it. Inspect the new screenshot before continuing.",
+        );
       }
       if (s?.action === "close_tab") {
         if (localOnly || stoppedByPerson(error) || reviewMode() !== "never")
           throw error;
-        return (
+        return incomplete(
           "The close_tab step did not work: " +
           error.message +
           " Look at the new screenshot only. Stop here and do not retry or dismiss dialogs."
@@ -3309,7 +3337,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         throw error;
       }
       if (localOnly && error?.changed && reviewMode() === "never")
-        return movedTargetNote;
+        return incomplete(movedTargetNote);
       // Keep the guard's decision intact for the task runner. Text-only
       // providers still receive their normal recovery instructions below.
       if (error?.blocked && deepSeekBatches.has(steps)) throw error;
@@ -3326,11 +3354,10 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         continue;
       }
       if (typeof next !== "string") throw error;
-      result = [result, next].filter(Boolean).join(" ");
-      break;
+      return incomplete([result, next].filter(Boolean).join(" "));
     }
   }
-  return result;
+  return { result, completed: performed && !guard.unverified };
 }
 // The person pressed Stop or Esc, cancelled a picker, or moved the mouse or
 // typed. That always ends the task, even hands-free.
@@ -3619,11 +3646,11 @@ function connect(voiceSession = false) {
       numbers.clear();
     },
     actionUnconfirmed: () => attempts.unknown,
-    act: async (steps, localOnly, options) => {
+    act: async (steps, localShortcut, options) => {
       const token = epoch;
       if (Array.isArray(steps)) logSteps(steps);
       try {
-        const extended = mode === "deepseek" && !localOnly;
+        const extended = mode === "deepseek" && !localShortcut;
         validate(steps, extended);
         if (extended) {
           deepSeekBatches.add(steps);
@@ -3637,7 +3664,8 @@ function connect(voiceSession = false) {
         }
         const output = await act(
           steps,
-          !!localOnly && !steps.some((s) => needsReview(s)),
+          !!localShortcut && !steps.some((s) => needsReview(s)),
+          { providerUsed: !localShortcut },
         );
         if (
           token === epoch &&
@@ -4171,7 +4199,7 @@ async function reusePage(url) {
       { action: "press", text: "enter", effect: "none" },
     ],
     true,
-    target,
+    { expectedWindow: target },
   );
   if (token !== epoch || result) throw Error("Window changed");
   return true;
@@ -4381,13 +4409,12 @@ async function run(input, after) {
       const result =
         step.action === "numbers"
           ? await navigate(step.command)
-          : await act(
-              [step],
-              true,
-              bound && ["type", "press"].includes(step.action)
-                ? driver.active()
-                : undefined,
-            );
+          : await act([step], true, {
+              expectedWindow:
+                bound && ["type", "press"].includes(step.action)
+                  ? driver.active()
+                  : undefined,
+            });
       if (token === epoch) {
         if (result !== movedTargetNote) shortcuts.completed(step);
         const done = tr("Done");

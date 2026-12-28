@@ -38,18 +38,21 @@ class Stopwatch {
       at,
     };
   }
-  ended() {
+  ended(completed = true) {
     const { running } = this;
     if (!running) return;
     this.running = null;
-    this.from = this.now();
+    this.from = running.wait == null ? null : this.now();
     this.looking = 0;
-    // Nobody asked for this one, for example a scheduled task.
-    if (running.wait == null) return;
+    // Ignore failed attempts and work nobody asked for, such as a scheduled task.
+    if (!completed || running.wait == null) return;
+    // Split each observation before taking medians. The middle wait and
+    // middle screen time can come from different requests.
+    const look = Math.min(running.look, running.wait);
     this.runs.push({
       local: running.local,
-      wait: running.wait,
-      look: Math.min(running.look, running.wait),
+      wait: running.wait - look,
+      look,
       act: this.from - running.at,
     });
     if (this.runs.length > keep) this.runs.shift();

@@ -196,7 +196,10 @@ test("a model without Fast mode continues at the normal speed", async () => {
       const { service_tier } = JSON.parse(init.body);
       tiers.push(service_tier);
       return service_tier
-        ? new Response("{}", { status: 400 })
+        ? Response.json(
+            { error: { param: "service_tier", code: "unsupported_value" } },
+            { status: 400 },
+          )
         : stream(completed(message("Finished")));
     },
     { fast: true },
@@ -206,6 +209,45 @@ test("a model without Fast mode continues at the normal speed", async () => {
   assert.deepEqual(log.errors, []);
   assert.deepEqual(log.done, ["Finished", "Finished"]);
   assert.deepEqual(tiers, ["fast", undefined, undefined]);
+});
+
+test("a service tier error can trigger only one retry", async () => {
+  const tiers = [];
+  const { bot, log } = client(
+    async (_, init) => {
+      tiers.push(JSON.parse(init.body).service_tier);
+      return Response.json(
+        { error: { code: "unsupported_service_tier" } },
+        { status: 400 },
+      );
+    },
+    { fast: true },
+  );
+  await bot.ask("Scroll to the end of the page");
+  assert.deepEqual(tiers, ["fast", undefined]);
+  assert.equal(log.errors.length, 1);
+});
+
+test("unrelated or unreadable 400s report the original failure and keep Fast mode", async () => {
+  for (const body of [
+    JSON.stringify({ error: { code: "invalid_image", param: "input" } }),
+    "{}",
+    "not JSON",
+  ]) {
+    const tiers = [];
+    const { bot, log } = client(
+      async (_, init) => {
+        tiers.push(JSON.parse(init.body).service_tier);
+        return new Response(body, { status: 400 });
+      },
+      { fast: true },
+    );
+    await bot.ask("Scroll to the end of the page");
+    assert.deepEqual(tiers, ["fast"]);
+    assert.equal(bot.fast, true);
+    assert.equal(log.errors.length, 1);
+    assert.match(log.errors[0], /OpenAI returned 400/);
+  }
 });
 
 test("other refusals are reported once and never retried", async () => {

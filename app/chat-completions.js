@@ -203,7 +203,8 @@ class ChatCompletions {
             throw Error(this.failure(e));
           });
         let res = await post();
-        if (this.withoutFast?.(res)) res = await post();
+        if (!res.ok && (await this.withoutFast?.(res, requestSignal)))
+          res = await post();
         if (!res.ok)
           throw Error(
             {

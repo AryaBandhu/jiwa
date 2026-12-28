@@ -19,9 +19,9 @@ test("a request is split into waiting, reading the screen and acting", () => {
   w.looked(50); // Checks made by the action belong to the action.
   w.ended();
   assert.deepEqual(w.summary(), {
-    last: { local: false, wait: 1000, look: 80, act: 200 },
+    last: { local: false, wait: 920, look: 80, act: 200 },
     local: null,
-    ai: { count: 1, wait: 1000, look: 80, act: 200 },
+    ai: { count: 1, wait: 920, look: 80, act: 200 },
   });
   // The next step of the same task waits from the end of this one.
   pass(600);
@@ -29,7 +29,20 @@ test("a request is split into waiting, reading the screen and acting", () => {
   pass(100);
   w.ended();
   assert.equal(w.summary().last.wait, 600);
-  assert.equal(w.summary().ai.wait, 800);
+  assert.equal(w.summary().ai.wait, 760);
+});
+
+test("usual wait excludes each sample's own screen time before taking the median", () => {
+  const { w, pass } = watch();
+  for (const [total, screen] of [[1000, 900], [1100, 0], [3000, 2000]]) {
+    w.asked();
+    pass(total);
+    w.looked(screen);
+    w.started(false);
+    w.ended();
+  }
+  assert.deepEqual(w.summary().ai, { count: 3, wait: 1000, look: 900, act: 0 });
+  assert.equal(w.summary().last.wait, 1000);
 });
 
 test("live speech counts from the last words, and idle time never counts", () => {

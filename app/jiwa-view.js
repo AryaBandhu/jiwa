@@ -428,10 +428,9 @@ const seconds = (ms) => (ms / 1000).toFixed(2) + " s";
 function paintTiming(t) {
   $("timingCard").hidden = !t;
   if (!t) return;
-  // Waiting includes reading the screen, so show that part on its own.
   const parts = (run) =>
     (run.local ? "on this device " : "AI ") +
-    seconds(run.wait - run.look) +
+    seconds(run.wait) +
     " · screen " +
     seconds(run.look) +
     " · action " +
