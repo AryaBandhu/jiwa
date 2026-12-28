@@ -496,7 +496,13 @@ app
       );
       await send("hide numbers");
       await check('input.placeholder === "Numbers hidden."');
-      assert(!overlay.isVisible());
+      // The sheet stays open for a while, but nothing is left on it.
+      assert.equal(
+        await overlay.webContents.executeJavaScript(
+          'document.querySelectorAll(".mark").length',
+        ),
+        0,
+      );
       await send("click two");
       await check('input.placeholder.includes("No matching number")');
     } finally {

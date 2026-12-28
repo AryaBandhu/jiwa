@@ -1,6 +1,6 @@
 /* Marks drawn over other apps. The white edge keeps them clear on any page. */
 .mark {
-  animation: arrive 500ms var(--ease-out);
+  animation: arrive 150ms var(--ease-out);
   box-sizing: border-box;
   position: absolute;
 }
@@ -10,8 +10,93 @@
     transform: scale(0.96);
   }
 }
+/* The pen draws itself instead of fading in. */
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes sweep {
+  from {
+    transform: scaleX(0);
+  }
+}
+.circle,
+.underline,
+.arrow {
+  animation: none;
+}
+:is(.circle, .underline, .arrow) svg {
+  overflow: visible;
+  position: absolute;
+}
+:is(.circle, .underline, .arrow) path {
+  animation: draw 260ms var(--ease-out) backwards;
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-dasharray: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 5;
+}
+:is(.circle, .underline, .arrow) path.edge {
+  stroke: var(--color-primary);
+  stroke-width: 9;
+}
+:is(.circle, .underline, .arrow) path.tip {
+  animation-delay: 170ms;
+  animation-duration: 110ms;
+}
+:is(.circle, .underline, .arrow) span {
+  animation: arrive 150ms var(--ease-out) 120ms backwards;
+}
+.highlight {
+  animation: sweep 200ms var(--ease-out);
+  transform-origin: 0 0;
+}
+/* Behind the caption, so only the marker is see-through. */
+.highlight::before {
+  background: var(--color-warn);
+  border-radius: var(--radius-small);
+  content: "";
+  inset: 0;
+  opacity: 0.38;
+  position: absolute;
+}
+.spotlight {
+  border: 2px solid var(--color-primary);
+  border-radius: var(--radius-control);
+  box-shadow: 0 0 0 200vmax var(--color-shadow);
+}
+.step {
+  border: 3px solid var(--color-accent);
+  border-radius: var(--radius-control);
+  box-shadow: 0 0 0 2px var(--color-primary);
+}
+.step.bare {
+  border: 0;
+  box-shadow: none;
+}
+.step b {
+  background: var(--color-accent);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 2px var(--color-primary);
+  color: var(--color-text);
+  display: grid;
+  font-family: system-ui, sans-serif;
+  font-size: var(--size-body);
+  font-variant-numeric: tabular-nums;
+  height: 28px;
+  left: -14px;
+  min-width: 28px;
+  place-items: center;
+  position: absolute;
+  top: -14px;
+}
 @media (prefers-reduced-motion: reduce) {
-  .mark {
+  .mark,
+  .mark span,
+  :is(.circle, .underline, .arrow) path {
     animation: none;
   }
 }

@@ -260,6 +260,17 @@
       </section>
       <section hidden id="models">
         <h1>Connections</h1>
+        <article id="openaiCard" hidden>
+          <h3>OpenAI</h3>
+          <label
+            ><input type="checkbox" id="openaiFast" /> Fast mode</label
+          >
+          <p>
+            Off by default. OpenAI answers sooner and charges more for each
+            request. If your model or account doesn't have it, Jiwa continues at
+            the normal speed.
+          </p>
+        </article>
         <article id="deepseekCard" hidden>
           <h3>DeepSeek Flash</h3>
           <label for="deepseekMode">Task planning</label>
@@ -458,6 +469,15 @@
             device and network information, version, active time, provider
             category and feature counts. No commands, recordings, screenshots or
             keys. Turn this off to stop sharing and clear local analytics data.
+          </p>
+        </article>
+        <article id="timingCard" hidden>
+          <h3>Response time</h3>
+          <p id="timingLast"></p>
+          <p id="timingUsual"></p>
+          <p>
+            Measured on this device and never shared. Times only, no commands.
+            Cleared on exit.
           </p>
         </article>
         <p>Recent events on this device. Cleared on exit.</p>

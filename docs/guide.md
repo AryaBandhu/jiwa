@@ -52,6 +52,16 @@ Jiwa checks the accessible draft again before clicking. If the draft changes, st
 
 For Windows x64 source builds without a local speech server, run `node scripts/confirmation-speech.js` from the repository root. It verifies and installs the optional Whisper files under `vendor/confirmation`. The installed app uses its existing local speech service.
 
+### Ask Jiwa to show you
+
+With a connected AI model, ask *"Save button kahan hai, circle karke dikhao"* or *"Step by step dikhao ki chart kaise banate hain"*. Jiwa can draw circles, arrows, underlines, highlights, numbered steps and a spotlight that dims the rest of the screen. When an app exposes the name of a button, the drawing goes around that button. Otherwise the AI places it by eye and it can be a little off. Drawings never click, let your own clicks through and disappear after about seven seconds.
+
+### Response time
+
+**Activity → Response time** shows how long recent actions took: waiting for the AI, reading the screen and doing the action. The times stay on this device and are cleared when you quit. With an OpenAI API key, **Connections → Fast mode** asks OpenAI for faster answers at a higher price per request. It is off by default and turns off when you switch to another AI.
+
+On Windows with Gemini Live, Jiwa starts reading the names of the buttons in the front window while you finish asking for a click or a drawing. This happens on your computer and sends no input. The click itself still waits until you have finished speaking, and Jiwa checks the button again before clicking.
+
 ## Privacy and safety
 
 **Optional usage analytics** is off by default. On Windows and macOS, open **Activity → Share usage with Google Analytics** to opt in or out. Google receives a random browser identifier, device and network information, Jiwa version, approximate active time and counts of app launches, commands, voice starts, provider categories and updates. The separate analytics window never receives your commands, API keys, screenshots, recordings or model responses. Turning this off stops future events and clears local analytics storage. It does not erase events already received by Google. See [Google's privacy policy](https://policies.google.com/privacy).

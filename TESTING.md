@@ -42,6 +42,9 @@ node scripts/start.js scripts/check-tasks.js
 node scripts/start.js scripts/check-window-lifecycle.js --bar-test
 ```
 
+`node scripts/start.js scripts/check-pen.js` draws every mark on the real overlay page without
+showing a window or using the pointer. Pass a folder to save the pictures.
+
 The editor test requires VS Code to be installed and closed. Chrome runs
 with an isolated profile. The browser test reads the selected tab title
 after the page records a real click and a positive scroll offset.

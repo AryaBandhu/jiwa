@@ -23,13 +23,44 @@ function drawBox(el, x, y, w, h) {
   const bottom = Math.min(innerHeight - edge, y + h + 10);
   place(el, left, top, Math.max(0, right - left), Math.max(0, bottom - top));
 }
-function drawLine(el, x, y, w, h) {
+function drawLine(el, x, y, w, h, flip) {
   place(el, x, y, w, h);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("width", "100%");
   svg.setAttribute("height", "100%");
-  svg.innerHTML = '<line x2="100%" y2="100%"/>';
+  svg.innerHTML = flip
+    ? '<line x2="100%" y1="100%"/>'
+    : '<line x2="100%" y2="100%"/>';
   el.append(svg);
+}
+// A stroke that draws itself from its start, white edge and color together.
+function drawPen(el, { bounds, paths, above }, text) {
+  place(el, bounds.x, bounds.y, bounds.w, bounds.h);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("width", innerWidth);
+  svg.setAttribute("height", innerHeight);
+  Object.assign(svg.style, { left: -bounds.x + "px", top: -bounds.y + "px" });
+  for (const layer of ["edge", "ink"])
+    for (const [i, d] of paths.entries()) {
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      path.setAttribute("class", layer + (i ? " tip" : ""));
+      path.setAttribute("pathLength", "1");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+  el.append(svg);
+  if (text) placeCaption(el, text, above);
+}
+// The number of a step is its order on the screen, so a model can't miscount.
+function drawStep(el, box, text) {
+  el.append(document.createElement("b"));
+  el.firstChild.textContent = document.querySelectorAll(".mark.step").length;
+  const view = { width: innerWidth, height: innerHeight };
+  const r = around(box, box.w || box.h ? 6 : 0, view);
+  place(el, r.x, r.y, r.w, r.h);
+  el.classList.toggle("bare", !(box.w || box.h));
+  if (text) placeCaption(el, text);
 }
 sky.on("clear", () => document.body.replaceChildren());
 sky.on("mark", (s) => {
@@ -55,7 +86,7 @@ sky.on("mark", (s) => {
         { transform: "scale(.4)", opacity: 1 },
         { transform: "scale(1.2)", opacity: 0 },
       ],
-      { duration: 230, easing: "ease-out", fill: "forwards" },
+      { duration: s.duration, easing: "ease-out", fill: "forwards" },
     ).onfinish = () => ring.remove();
     return;
   }
@@ -78,7 +109,33 @@ sky.on("mark", (s) => {
   }
   const w = ((s.w || 0) * innerWidth) / 1000;
   const h = ((s.h || 0) * innerHeight) / 1000;
-  if (s.action === "line") drawLine(el, x, y, w, h);
+  const view = { width: innerWidth, height: innerHeight };
+  const box = { x, y, w, h };
+  const tail = s.x2 != null && {
+    x: (s.x2 * innerWidth) / 1000,
+    y: (s.y2 * innerHeight) / 1000,
+  };
+  if (s.action === "circle") return drawPen(el, circlePath(box, view), s.text);
+  if (s.action === "underline")
+    return drawPen(el, underlinePath(box, view), s.text);
+  if (s.action === "arrow")
+    return drawPen(el, arrowPath(box, view, tail), s.text);
+  if (s.action === "step") return drawStep(el, box, s.text);
+  // Only one thing can be in the light. A second one would dim the first.
+  if (s.action === "spotlight")
+    for (const other of document.querySelectorAll(".mark.spotlight"))
+      if (other !== el) other.remove();
+  if (s.action === "line" && tail)
+    drawLine(
+      el,
+      Math.min(x, tail.x),
+      Math.min(y, tail.y),
+      Math.abs(tail.x - x),
+      Math.abs(tail.y - y),
+      tail.x > x !== tail.y > y,
+    );
+  else if (s.action === "line") drawLine(el, x, y, w, h);
+  else if (s.action === "highlight") place(el, x - 3, y - 2, w + 6, h + 4);
   else drawBox(el, x, y, w, h);
   if (s.text) placeCaption(el, s.text);
 });

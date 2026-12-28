@@ -75,22 +75,25 @@ function ordered(items, role) {
   }
   return rows.flatMap((row) => row.sort((a, b) => a.x - b.x));
 }
-async function identify(guard, task, step, check, smart, note, expected) {
+async function identify(guard, task, step, confirm, smart, note, expected) {
   const { signal } = guard;
+  // Set when the person took over. An early look never hides that.
+  let stopped = false;
+  const check = async () => {
+    try {
+      return await confirm();
+    } catch (error) {
+      stopped = true;
+      throw error;
+    }
+  };
   const same = () => {
     signal.throwIfAborted();
     if (expected && expected !== guard.activeWindow())
       throw Error("The active window changed.");
   };
-  // Wait briefly for a just-opened menu or page to populate its controls.
-  for (let pass = 0; pass < 2; pass++) {
-    same();
-    const frame = await guard.read();
-    await check();
-    same();
-    await guard.observe(frame);
-    const items = (await guard.observation?.map) || [];
-    same();
+  // Undefined: these controls don't settle it.
+  const resolve = async (items, { frame, last = false, early = false }) => {
     if (task.media) {
       const match = mediaControl(items, task);
       const item = match?.item;
@@ -199,8 +202,8 @@ async function identify(guard, task, step, check, smart, note, expected) {
         task.position ||
         task.choices !== undefined ||
         step.action === "move";
-      if (!smart && !needsItem) return step;
-      if (pass && smart && !task.position && task.choices === undefined) {
+      if (!smart && !needsItem) return early ? undefined : step;
+      if (last && smart && !task.position && task.choices === undefined) {
         note("Checking the label at 2× zoom");
         const point = await zoomTarget(frame, step.target, signal);
         await check();
@@ -224,6 +227,30 @@ async function identify(guard, task, step, check, smart, note, expected) {
         return { ...step, ...point, visualOnly: true };
       }
     }
+  };
+  // Look at what was read while the person was still speaking. Only a control
+  // that is still there unchanged counts. Anything else means looking again.
+  const ahead = await guard.takeAhead?.();
+  if (ahead?.length) {
+    same();
+    try {
+      const found = await resolve(ahead, { early: true });
+      if (found !== undefined) return found;
+    } catch (error) {
+      if (stopped) throw error;
+    }
+  }
+  // Wait briefly for a just-opened menu or page to populate its controls.
+  for (let pass = 0; pass < 2; pass++) {
+    same();
+    const frame = await guard.read();
+    await check();
+    same();
+    await guard.observe(frame);
+    const items = (await guard.observation?.map) || [];
+    same();
+    const found = await resolve(items, { frame, last: !!pass });
+    if (found !== undefined) return found;
     if (!pass) {
       await guard.delay(165);
       await check();

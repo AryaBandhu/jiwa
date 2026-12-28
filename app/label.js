@@ -27,8 +27,9 @@ function placeLabel(el, step) {
   label.style.top =
     inside(below ? y + offset : y - offset - h, innerHeight - h) - y + "px";
 }
-// Under a box or a line, or above it near the bottom of the screen.
-function placeCaption(el, text) {
+// Under a box or a line, or above it near the bottom of the screen. An arrow
+// that comes from above keeps its words at the far end of the shaft.
+function placeCaption(el, text, above = false) {
   const label = bubble(text);
   el.append(label);
   // Layout sizes, not what's on screen. The mark is still growing into place.
@@ -37,7 +38,9 @@ function placeCaption(el, text) {
   const h = label.offsetHeight;
   const gap = 12;
   const under = y + offsetHeight + gap;
-  const top = under + h <= innerHeight - 8 ? under : y - gap - h;
+  const over = y - gap - h;
+  const top =
+    (above && over >= 8) || under + h > innerHeight - 8 ? over : under;
   const left = x + (offsetWidth - w) / 2;
   label.style.left = inside(left, innerWidth - w) - x - el.clientLeft + "px";
   label.style.top = inside(top, innerHeight - h) - y - el.clientTop + "px";

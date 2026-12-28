@@ -80,7 +80,13 @@ require("../app/main");
     assert.equal(names.filter((n) => n === "jiwa.html").length, 1);
     assert.ok(
       names.every((n) =>
-        ["jiwa.html", "pulse.html", "bar.html", "overlay.html"].includes(n),
+        [
+          "jiwa.html",
+          "pulse.html",
+          "bar.html",
+          "overlay.html",
+          "overlay.html#ring",
+        ].includes(n),
       ),
       "An extra taskbar window was created",
     );

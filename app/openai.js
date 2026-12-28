@@ -87,12 +87,28 @@ class OpenAI extends WhisperGateway {
       store: false,
       reasoning: { effort: "low" },
       parallel_tool_calls: false,
+      // Costs more per request, so only when the person turned it on.
+      ...(this.fast === true ? { service_tier: "fast" } : {}),
       instructions: messages.find(({ role }) => role === "system")?.content,
       input: input(messages),
       tools: dialogue
         ? undefined
         : [{ type: "function", name, description, parameters, strict: false }],
     };
+  }
+  // Only an explicit tier rejection justifies resending the request.
+  // Other failures go through the usual status handling without exposing
+  // the provider's response body.
+  async withoutFast(response, signal) {
+    if (this.fast !== true || response.status !== 400) return false;
+    const body = await response.json().catch(() => null);
+    const tierRejected =
+      body?.error?.param === "service_tier" ||
+      body?.error?.code === "invalid_service_tier" ||
+      body?.error?.code === "unsupported_service_tier";
+    if (!tierRejected || signal.aborted) return false;
+    this.fast = false;
+    return true;
   }
   read(response, signal, onText) {
     return readResponse(response, signal, onText);

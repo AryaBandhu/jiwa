@@ -8,6 +8,7 @@ const {
   aim,
   nameScore,
 } = require("./map");
+const { placeMark } = require("../marks");
 const { cost, costs, needsHand } = require("./cost");
 const { consequence, decide, blocked } = require("./policy");
 const { secretText, handoff } = require("./secrets");
@@ -84,6 +85,11 @@ function repeats(attempt, retry) {
   );
 }
 const changedMessage = "Paused · The target changed. Ask again.";
+// How long an early look at the controls stays useful: long enough for the
+// model's reply after the last word. And when it is worth another one while
+// the person is still speaking.
+const aheadLasts = 1500;
+const aheadRenews = 350;
 // The screen moved on before input was sent. Nothing was clicked or typed,
 // so the caller can look again instead of stopping the person.
 class Changed extends Error {
@@ -154,8 +160,9 @@ class Guard {
   reset(keepAccess = false) {
     this.controller?.abort();
     this.controller = new AbortController();
+    const looking = !!this.dropAhead();
     // A numbered selection spans two commands and needs the original AX references.
-    if (!keepAccess) this.access.close();
+    if (!keepAccess && !looking) this.access.close();
     this.observation = this.retry = this.cached = this.attempt = null;
     this.unverified = false;
     this.unverifiedClick = false;
@@ -242,11 +249,69 @@ class Guard {
     }
     return false;
   }
+  // A look that was started early and has not answered yet.
+  looking() {
+    return !!this.ahead && !this.ahead.at;
+  }
+  // Read the names of the controls while the person finishes the sentence. It
+  // sends no input. Whatever it finds is only a head start: the control is
+  // matched again before the pointer moves and once more before a click.
+  lookAhead() {
+    const window = this.activeWindow();
+    if (!window || this.looking() || this.access.pending) return;
+    const { ahead } = this;
+    if (
+      ahead?.window === window &&
+      !ahead.dropped &&
+      performance.now() - ahead.at < aheadRenews
+    )
+      return;
+    const next = { window, at: 0 };
+    next.map = this.map()
+      .catch(() => [])
+      .then((items) => {
+        next.at = performance.now();
+        return items;
+      });
+    this.ahead = next;
+  }
+  // Hand over the early look once, or null when it is old or was made in
+  // another window.
+  takeAhead() {
+    const { ahead } = this;
+    const useful =
+      ahead &&
+      !ahead.dropped &&
+      ahead.window === this.activeWindow() &&
+      (!ahead.at || performance.now() - ahead.at <= aheadLasts);
+    if (!useful) {
+      this.dropAhead();
+      return null;
+    }
+    this.ahead = null;
+    return ahead.map;
+  }
+  // The Windows helper answers one question at a time, and stopping it costs
+  // over a second. An unused look finishes unseen: a promise to wait for, or
+  // nothing when the helper is free.
+  dropAhead() {
+    if (!this.looking()) {
+      this.ahead = null;
+      return;
+    }
+    this.ahead.dropped = true;
+    return this.ahead.map.then(() => {});
+  }
   map() {
     const bounds = this.bounds();
-    const snapshot = bounds
-      ? this.access.run("snapshot")
-      : Promise.resolve(null);
+    const { signal } = this;
+    const snapshot = !bounds
+      ? Promise.resolve(null)
+      : this.looking()
+        ? this.ahead.map.then(() =>
+            signal.aborted ? null : this.access.run("snapshot"),
+          )
+        : this.access.run("snapshot");
     this.looked = snapshot.then(
       (s) => s?.window || "",
       () => "",
@@ -308,14 +373,26 @@ class Guard {
       this.access.close();
       return "";
     }
+    const ahead = share ? null : this.takeAhead();
     const current = (this.observation = {
       frame,
       window: this.activeWindow(),
-      map: this.map(),
+      map: ahead || this.map(),
+      early: !!ahead,
     });
     if (!share) return "";
     const controls = await current.map;
     return this.observation === current ? hints(controls) : "";
+  }
+  // The controls behind a model's click. A button can appear after an early
+  // look, and what it's called decides whether the person is asked first. So
+  // when that look doesn't settle what is there, read the screen again.
+  async controls(observation, settled) {
+    const items = await (observation.map ??= this.map());
+    if (!observation.early || settled(items)) return items;
+    this.signal.throwIfAborted();
+    observation.early = false;
+    return (observation.map = this.map());
   }
   // Reuse the current screen's control map. Never expose a native ID, field
   // value or title to a tool. A stale/ambiguous lookup has no usable result.
@@ -348,7 +425,12 @@ class Guard {
     if (observation?.window && this.activeWindow() !== observation.window)
       stale();
     if (step.action.includes("click") && step.target && step.x == null) {
-      let items = await (observation?.map || this.map());
+      let items = await (observation?.map
+        ? this.controls(
+            observation,
+            (list) => !!findLabel(list, { label: step.target }),
+          )
+        : this.map());
       signal.throwIfAborted();
       // Retry an empty read during navigation, never a conflicting match.
       if (
@@ -383,8 +465,12 @@ class Guard {
     if (!bounds) return step;
     let items;
     try {
-      items = await (observation.map ??= this.map());
+      items = await this.controls(
+        observation,
+        (list) => !!hit(list, step.x, step.y),
+      );
     } catch {
+      signal.throwIfAborted();
       return step;
     }
     signal.throwIfAborted();
@@ -423,6 +509,24 @@ class Guard {
       throw new Changed("The named control is not at this position.");
     if (!found) return step;
     return { ...step, x: found.x, y: found.y };
+  }
+  // Put a drawing on the control it names. It sends no input, so a busy or
+  // missing accessibility reader only means the model's own position is used.
+  // Null: there is neither a control with that name nor a position.
+  async placeMark(step) {
+    if (!step.target) return step;
+    const { signal, observation } = this;
+    const bounds = this.bounds();
+    let items = [];
+    if (bounds) {
+      const current =
+        observation?.map && observation.window === this.activeWindow();
+      items = await Promise.resolve(current ? observation.map : this.map())
+        .then((list) => list || [])
+        .catch(() => []);
+      signal.throwIfAborted();
+    }
+    return placeMark(step, items, bounds);
   }
   // Only for an unsent click. A new position must be independently identified
   // in the same window. A matching screenshot patch alone is insufficient.
@@ -511,7 +615,14 @@ class Guard {
       stale();
     const item =
       click && step.x != null && observation
-        ? hit(await (observation.map ??= this.map()), step.x, step.y)
+        ? hit(
+            await this.controls(
+              observation,
+              (list) => !!hit(list, step.x, step.y),
+            ),
+            step.x,
+            step.y,
+          )
         : null;
     signal.throwIfAborted();
     if (mutates(step)) {
@@ -525,13 +636,18 @@ class Guard {
     const review = needsReview(step, item);
     if (!click && !review) return {};
     // A secret is the person's to type. Hand the field over instead. The
-    // password-field check runs while the screen is read, so it adds no wait.
+    // reader answers one question at a time: asked while it still reads the
+    // screen, it would say nothing about the field, so let it finish first.
     let secureField = null;
     if (step.action === "type") {
       const secret = secretText(step.text, this.scope()?.text);
       if (secret) {
         this.log?.(step, "secret", "handed over: " + secret, {});
         throw handoff(secret);
+      }
+      if (this.access.pending) {
+        await this.looked;
+        signal.throwIfAborted();
       }
       secureField = this.access.run?.("secure");
     }

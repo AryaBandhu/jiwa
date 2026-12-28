@@ -14,6 +14,7 @@ const { google, router } = require("./gemini-wire");
 const { liveModels } = require("./providers");
 const { operations: windowOps, windowTarget } = require("./window-control");
 const { missedClick } = require("./controls/guard");
+const { isMark } = require("./marks");
 const { Navigation, parseNavigation, correctedDestination } = require("./live-navigation");
 
 const jpeg = "data:image/jpeg;base64,";
@@ -66,6 +67,26 @@ function quickVoiceRequest(task) {
     (task?.kind === "target" && task.gesture === "move")
   );
 }
+
+// The request names one control in the window in front.
+function namesControl(task) {
+  const { kind, op } = task?.steps?.[0] ?? task ?? {};
+  return (
+    kind === "target" ||
+    (kind === "browser_control" &&
+      ["play", "pause", "mute", "unmute"].includes(op))
+  );
+}
+function onlyMarks(calls) {
+  return (
+    !!calls?.length &&
+    calls.every(
+      (c) => c.args?.steps?.length && c.args.steps.every?.((s) => isMark(s)),
+    )
+  );
+}
+const showsWhere =
+  /\b(?:where|show|point|circle|draw|mark|highlight|underline|kahan|kaha|kidhar|dikha\w*|bata\w*)\b|कहाँ|कहां|किधर|दिखा|बता/iu;
 
 // A recognition hint for complete navigation commands only. Never edit
 // turn.heard, user dictation, destinations, or the text used by the guard.
@@ -563,6 +584,26 @@ class Gemini {
       );
     }
   }
+  // Reading the names of the buttons sends no input, so it can run while the
+  // person is still speaking or could still correct themselves. The action
+  // itself waits as before. `ended`: the model may be about to choose one.
+  readAhead(turn, ended = false) {
+    if (
+      !this.direct ||
+      !this.streaming ||
+      turn.rounds ||
+      turn.pending ||
+      turn.declined ||
+      turn.navigation
+    )
+      return;
+    const planned = turn.desktop || turn.launch || turn.builtin;
+    if (
+      namesControl(turn.desktop) ||
+      (ended && !planned && (turn.command || showsWhere.test(turn.heard || "")))
+    )
+      this.lookAhead?.();
+  }
   // Transcript fragments refine the target on one frame. Read its words once
   // per turn, so the cache ends with the turn.
   findLabel(frame, text, signal, turn = {}) {
@@ -805,7 +846,11 @@ class Gemini {
       this.turn.localStart = false;
       e = { ...e, started: false };
     }
-    if (e.started) this.speaking = true;
+    if (e.started) {
+      this.speaking = true;
+      // The reader sleeps after a quiet spell. Wake it with the first word.
+      this.prepareTabs?.();
+    }
     if (e.ended || e.done) {
       this.recognizer?.reset();
       if (this.turn) this.turn.prefix = null;
@@ -879,6 +924,7 @@ class Gemini {
         if (turn.navigation || (!e.ended && !e.done && !turn.voiceEnded))
           this.advanceNavigation(turn, turn.declined ? null : parsed);
       }
+      this.readAhead(turn);
       this.deadline(turn);
     }
     if (turn.toolTurn && !turn.pending && (e.delta || e.audio?.length))
@@ -927,7 +973,7 @@ class Gemini {
         turn.emptyBoundary &&
         e.calls?.some((c) =>
           c.args?.steps?.some?.(
-            (s) => !["label", "box", "wait"].includes(s?.action),
+            (s) => s?.action !== "wait" && !isMark(s),
           ),
         )
       ) {
@@ -951,10 +997,22 @@ class Gemini {
       let heard;
       do {
         heard = turn.heard;
+        if (turn.voiceEnded) this.readAhead(turn, true);
         // Compensate for the shorter Gemini silence setting on commands
-        // other than scrolling and opening a tab.
-        const navigation = ["scroll", "new_tab"].includes(turn.desktop?.kind);
-        await delay((turn.voiceEnded ? 160 : 220) + (navigation ? 0 : 100));
+        // other than scrolling and opening a tab. Pointing at something or
+        // drawing on the screen clicks nothing, so a correction isn't late.
+        const harmless = () => {
+          const { kind, gesture } = turn.desktop || {};
+          return (
+            ["scroll", "new_tab"].includes(kind) ||
+            (kind === "target" && gesture === "move") ||
+            (!turn.desktop && onlyMarks(turn.deferred))
+          );
+        };
+        const short = harmless();
+        await delay((turn.voiceEnded ? 160 : 220) + (short ? 0 : 100));
+        // A click can join a drawing meanwhile. Then it waits as long as any.
+        if (short && !harmless()) await delay(100);
         if (
           this.turn !== turn ||
           turn.controller.signal.aborted ||
@@ -1409,7 +1467,7 @@ class Gemini {
         )
           throw Error("Action did not match the spoken command.");
         batches[0] = validate([turn.builtin]);
-      } else if (!["label", "box"].includes(first.action)) {
+      } else if (!isMark(first)) {
         throw Error("A pointing request can only draw a marker.");
       } else batches[0] = [first];
     }
@@ -1536,7 +1594,7 @@ class Gemini {
         if (
           !skip &&
           input.some(
-            (step) => !["wait", "label", "box", "line"].includes(step.action),
+            (step) => step.action !== "wait" && !isMark(step),
           )
         ) {
           turn.attempted = true;

@@ -78,6 +78,7 @@ function desktop(platform, reviewMode) {
       guard.delay = async () => {};
       return {
         act,
+        timing,
         deepSeek() {
           config.provider = "deepseek";
           providerEnv.DEEPSEEK_API_KEY = "test-only";
@@ -126,6 +127,82 @@ const typed = (desk) => desk.keys.map(([, key]) => key).join("");
 // as Gemini did when it sent a draft the person had only asked to edit.
 const send = { action: "click", x: 500, y: 500, target: "Send", effect: "none" };
 const modes = ["never", "matters", "clicks", "all"];
+
+test("a locally resolved Search click keeps its checks and counts as local", async () => {
+  const desk = desktop("win32", "all");
+  desk.access = (method) => {
+    if (method === "matches") return true;
+    if (method === "snapshot")
+      return {
+        window: "editor",
+        controls: [
+          {
+            id: "search",
+            name: "Search",
+            role: "button",
+            x: 460,
+            y: 480,
+            width: 80,
+            height: 40,
+          },
+        ],
+      };
+  };
+  desk.timing.asked();
+  const result = await desk.performDesktop({
+    kind: "target",
+    gesture: "click",
+    label: "Search",
+  });
+  assert.equal(result, "Done");
+  assert.equal(desk.clicks, 1);
+  assert.deepEqual(desk.approvals, ["click"]);
+  const { last, local, ai } = desk.timing.summary();
+  assert.equal(last.local, true);
+  assert.equal(local.count, 1);
+  assert.equal(ai, null);
+});
+
+test("a provider action and a reviewed local shortcut have separate timings", async () => {
+  const desk = desktop("win32", "all");
+  const client = desk.deepSeek();
+  try {
+    for (const local of [false, true]) {
+      desk.timing.asked();
+      const text = local ? "world" : "hello";
+      await client.act([{ action: "type", text }], local);
+      assert.equal(desk.timing.summary().last.local, local);
+    }
+    assert.deepEqual(desk.approvals, ["type", "type"]);
+    assert.equal(desk.timing.summary().ai.count, 1);
+    assert.equal(desk.timing.summary().local.count, 1);
+  } finally {
+    client.close();
+  }
+});
+
+test("blocked Send and typing cancelled during approval leave no timing samples", async () => {
+  const desk = desktop("win32", "all");
+  desk.request("Read this draft");
+  desk.timing.asked();
+  assert.match(await desk.act([send]), /Jiwa blocked/);
+  assert.equal(desk.clicks ?? 0, 0);
+  assert.equal(desk.timing.summary(), null);
+
+  const type = { action: "type", text: "hello" };
+  desk.onReview = desk.cancel;
+  desk.timing.asked();
+  await assert.rejects(desk.act([type]), /aborted|Cancelled/);
+  assert.deepEqual(desk.keys, []);
+  assert.equal(desk.timing.summary(), null);
+
+  desk.onReview = undefined;
+  desk.timing.asked();
+  await desk.act([type], true);
+  assert.equal(typed(desk), "hello");
+  assert.equal(desk.timing.summary().local.count, 1);
+  assert.equal(desk.timing.summary().ai, null);
+});
 
 function mailDesktop(change) {
   const desk = desktop("win32","never");

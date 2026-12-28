@@ -14,8 +14,8 @@ async function glide(
   if (!d) return;
   const ms = Math.round(
     Math.min(
-      slow ? 330 : 198,
-      (slow ? 68 : 35) + Math.sqrt(d) * (slow ? 7 : 4.7),
+      slow ? 330 : 90,
+      (slow ? 68 : 22) + Math.sqrt(d) * (slow ? 7 : 2.2),
     ),
   );
   const frames = Math.max(1, Math.min(Math.ceil(d), Math.round(ms / 12)));
