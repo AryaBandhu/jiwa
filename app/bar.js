@@ -546,6 +546,33 @@ function capture() {
   return opening;
 }
 const frameCanvas = document.createElement("canvas");
+const maxFrameChars = 256 * 1024;
+const jpegPrefix = "data:image/jpeg;base64,";
+function encodeFrame(video, c, w, h) {
+  const long = Math.max(w, h);
+  let best = "";
+  let lastDim = Infinity;
+  for (const [maxDim, qualities] of [
+    [1440, [0.78, 0.66, 0.54, 0.42]],
+    [1280, [0.6, 0.48]],
+    [1024, [0.5, 0.38]],
+  ]) {
+    if (lastDim <= maxDim) continue;
+    lastDim = Math.min(long, maxDim);
+    const scale = Math.min(1, maxDim / long);
+    const width = Math.max(1, Math.round(w * scale));
+    const height = Math.max(1, Math.round(h * scale));
+    if (c.width !== width) c.width = width;
+    if (c.height !== height) c.height = height;
+    c.getContext("2d").drawImage(video, 0, 0, w, h, 0, 0, width, height);
+    for (const quality of qualities) {
+      const url = c.toDataURL("image/jpeg", quality);
+      if (!best || url.length < best.length) best = url;
+      if (url.length - jpegPrefix.length <= maxFrameChars) return url;
+    }
+  }
+  return best;
+}
 async function media(kind, arg, fresh = false) {
   if (fresh) {
     // Bind every GNOME recording to a new verified source. Leave the voice
@@ -575,11 +602,11 @@ async function media(kind, arg, fresh = false) {
     return blob.arrayBuffer();
   }
   const { videoWidth: w, videoHeight: h } = video;
-  const c = kind === "crop" ? document.createElement("canvas") : frameCanvas;
-  const r = kind === "crop" ? arg : { x: 0, y: 0, w: 1000, h: 1000 };
-  const scale = kind === "crop" ? 1 : Math.min(1, 1440 / Math.max(w, h));
-  const width = Math.max(1, Math.round(((w * r.w) / 1000) * scale));
-  const height = Math.max(1, Math.round(((h * r.h) / 1000) * scale));
+  if (kind !== "crop") return encodeFrame(video, frameCanvas, w, h);
+  const c = document.createElement("canvas");
+  const r = arg;
+  const width = Math.max(1, Math.round((w * r.w) / 1000));
+  const height = Math.max(1, Math.round((h * r.h) / 1000));
   if (c.width !== width) c.width = width;
   if (c.height !== height) c.height = height;
   c.getContext("2d").drawImage(
@@ -593,7 +620,7 @@ async function media(kind, arg, fresh = false) {
     c.width,
     c.height,
   );
-  return kind === "crop" ? c.toDataURL() : c.toDataURL("image/jpeg", 0.78);
+  return c.toDataURL();
 }
 function record(seconds) {
   const started = performance.now();

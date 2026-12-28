@@ -273,10 +273,16 @@ function start(adapter) {
     fade,
     speaker,
     speak = false;
+  function stopReply() {
+    if (speaker) {
+      speaker.kill();
+      speaker = null;
+    }
+  }
   function speakReply(text) {
     if (!speak || listener || dictation || adapter.state().voice || !text)
       return;
-    if (speaker) speaker.kill();
+    stopReply();
     const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH } =
       process.env;
     const p = (speaker = spawn(
@@ -324,7 +330,10 @@ function start(adapter) {
   pulse.loadFile(path.join(__dirname, "pulse.html"));
   w.on("restore", () => pulse.isDestroyed() || pulse.hide());
   const notify = (kind, text = "") => {
-    if (kind === "voice" || kind === "stop") disableWake();
+    if (kind === "voice" || kind === "stop") {
+      disableWake();
+      stopReply();
+    }
     if (kind === "voice") chime("on");
     if (kind === "mute" || kind === "unmute") chime(kind);
     if (kind === "ended") {
@@ -756,6 +765,7 @@ function start(adapter) {
     notify,
     show,
     speakReply,
+    stopReply,
     web,
     window: w,
     occupied,

@@ -1323,6 +1323,7 @@ function cancel() {
   // Whisper interrupts at speech onset, before we know the next command.
   guard.reset(numbers.active || !!choice.task);
   disarm();
+  hub?.stopReply?.();
   epoch++;
   ui("cancel");
   if (!numbers.active) clearOverlay();
@@ -1424,17 +1425,27 @@ let monitor,
 const settleAfterBarClick = () => {
   settleUntil = performance.now() + 350;
 };
+let rearm = false;
 function disarm() {
   clearInterval(monitor);
   monitor = null;
+  rearm = false;
 }
 function arm() {
   disarm();
+  if (!bar || bar.isDestroyed()) return;
+  if (executing === epoch) {
+    rearm = true;
+    return;
+  }
+  const token = epoch;
   const moved = watchSettling(config.pointerMode, settleUntil);
   let reading = false;
   const id = (monitor = setInterval(
     async () => {
       if (reading) return;
+      if (id !== monitor || executing === epoch || token !== epoch)
+        return disarm();
       reading = true;
       let current;
       try {
@@ -1445,7 +1456,7 @@ function arm() {
       } finally {
         reading = false;
       }
-      if (id !== monitor) return;
+      if (id !== monitor || executing === epoch || token !== epoch) return;
       if (bar.isDestroyed()) return disarm();
       if (moved(current) || driver.typing() || bar.isFocused()) {
         live?.interrupt();
@@ -1507,10 +1518,36 @@ async function media(kind, arg) {
   }
   return frame;
 }
+const maxFrameBytes = 192 * 1024;
+function encodeFrame(img) {
+  const { width, height } = img.getSize();
+  const long = Math.max(width, height);
+  let best;
+  let lastDim = Infinity;
+  for (const [maxDim, qualities] of [
+    [1440, [78, 66, 54, 42]],
+    [1280, [60, 48]],
+    [1024, [50, 38]],
+  ]) {
+    if (lastDim <= maxDim) continue;
+    lastDim = Math.min(long, maxDim);
+    const scaled =
+      long > maxDim
+        ? img.resize(width >= height ? { width: maxDim } : { height: maxDim })
+        : img;
+    for (const quality of qualities) {
+      const buf = scaled.toJPEG(quality);
+      if (!best || buf.length < best.length) best = buf;
+      if (buf.length <= maxFrameBytes)
+        return "data:image/jpeg;base64," + buf.toString("base64");
+    }
+  }
+  return "data:image/jpeg;base64," + best.toString("base64");
+}
 async function grab(kind, arg) {
   if (driver.gnome && kind === "record") shared();
   if (compositor && kind !== "record") {
-    let img = await capture();
+    const img = await capture();
     const { width, height } = img.getSize();
     if (kind === "crop") {
       const x = Math.floor((width * arg.x) / 1000),
@@ -1524,9 +1561,7 @@ async function grab(kind, arg) {
         })
         .toDataURL();
     }
-    if (Math.max(width, height) > 1440)
-      img = img.resize(width >= height ? { width: 1440 } : { height: 1440 });
-    return "data:image/jpeg;base64," + img.toJPEG(78).toString("base64");
+    return encodeFrame(img);
   }
   return new Promise((resolve, reject) => {
     const id = ++requestId;
@@ -2086,7 +2121,10 @@ async function runBatch(steps, localOnly, resolveStep, expectedWindow) {
   try {
     return await execute(steps, localOnly, resolveStep, expectedWindow);
   } finally {
-    if (executing === token) executing = undefined;
+    if (executing === token) {
+      executing = undefined;
+      if (rearm && token === epoch && !bar?.isDestroyed()) arm();
+    }
   }
 }
 async function keyboardTarget(signal, expected, check) {
@@ -3542,7 +3580,10 @@ function connect(voiceSession = false) {
       if (voice && config.liveReplies !== false && !reviewing())
         ui("voiceAudio", chunk);
     },
-    stopAudio: () => ui("silence"),
+    stopAudio: () => {
+      ui("silence");
+      hub?.stopReply?.();
+    },
     liveFeedback: () => voice && config.liveReplies !== false && !reviewing(),
     acknowledge: () => {
       if (voice && config.liveReplies !== false) hub?.acknowledge();
