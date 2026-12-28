@@ -154,9 +154,39 @@ const words = (text) =>
     : "";
 const within = (outer, inner) =>
   inner.length >= 2 && (" " + outer + " ").includes(" " + inner + " ");
+const keyAliases = {
+  0: "zero",
+  1: "one",
+  2: "two",
+  3: "three",
+  4: "four",
+  5: "five",
+  6: "six",
+  7: "seven",
+  8: "eight",
+  9: "nine",
+  "+": "plus",
+  "-": "minus",
+  "−": "minus",
+  "*": "multiply by",
+  "×": "multiply by",
+  "/": "divide by",
+  "÷": "divide by",
+  "=": "equals",
+  ".": "decimal separator",
+  c: "clear",
+  ce: "clear entry",
+  ac: "clear",
+};
+function normalizeLabel(text) {
+  if (typeof text !== "string") return "";
+  const raw = text.trim().toLowerCase().normalize("NFKC");
+  if (Object.hasOwn(keyAliases, raw)) return keyAliases[raw];
+  return words(raw);
+}
 function nameScore(name, target) {
-  const a = words(name),
-    b = words(target);
+  const a = normalizeLabel(name),
+    b = normalizeLabel(target);
   if (!a || !b) return 0;
   if (a === b) return 3;
   if (within(a, b) || within(b, a)) return 2;
@@ -211,6 +241,9 @@ function aim(items, step, bounds) {
       if (near && !(other && gap(other) < 2 * gap(near)))
         return { item: near, named: true, ...center(near) };
     }
+    // Never replace a named click with the center of an unrelated enclosing
+    // container when no reliable named match exists.
+    return null;
   }
   const under = items
     .filter((c) => gap(c) === 0)
