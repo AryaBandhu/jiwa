@@ -59,16 +59,26 @@ function watchSettling(mode, settleUntil, now = () => performance.now()) {
 
 // Windows sends a click wherever the cursor is. Use the user's tolerance to
 // decide whether to retry a drifting pointer, never to accept a nearby click.
+// On fractionally scaled displays (e.g. 125%), dipToScreenPoint followed by
+// screenToDipPoint can round by 1 DIP while pointing at the exact same pixel.
+function windowsPointerAtTarget(target, current, screen) {
+  if (current.x === target.x && current.y === target.y) return true;
+  if (typeof screen?.screenToDipPoint !== "function") return false;
+  const physical = screen.dipToScreenPoint(target);
+  const roundTrip = screen.screenToDipPoint(physical);
+  return !!roundTrip && current.x === roundTrip.x && current.y === roundTrip.y;
+}
+
 function alignWindowsPointer(target, current, screen, move, mode) {
-  const atTarget = (p) => p.x === target.x && p.y === target.y;
-  if (atTarget(current)) return;
+  if (windowsPointerAtTarget(target, current, screen)) return;
   const physical = screen.dipToScreenPoint(target);
   move(physical);
   const observed = screen.getCursorScreenPoint();
-  if (atTarget(observed)) return;
+  if (windowsPointerAtTarget(target, observed, screen)) return;
   if (mode && !movedDuringAction(mode, target, observed)) {
     move(physical);
-    if (atTarget(screen.getCursorScreenPoint())) return;
+    if (windowsPointerAtTarget(target, screen.getCursorScreenPoint(), screen))
+      return;
   }
   throw Error("Paused · The pointer moved off target");
 }
@@ -213,6 +223,7 @@ module.exports = {
   movedDuringAction,
   watchMovement,
   watchSettling,
+  windowsPointerAtTarget,
   alignWindowsPointer,
   windowsTyping,
   waitForWindow,

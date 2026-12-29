@@ -351,6 +351,7 @@ function paint(d) {
   )
     heard = "";
   else if (d.kind === "heard") heard = d.text;
+  const savedWake = !wake && d.savedWake && d.savedWake !== "off";
   $("hint").textContent = d.startingMic
     ? "Wait for the microphone to turn on."
     : d.muted
@@ -367,7 +368,21 @@ function paint(d) {
                 ? d.wake === "armed"
                   ? "Wake to start AI voice and screen sharing."
                   : "Follow up within 30 seconds without repeating Hey Jiwa."
-                : "Speak naturally or type a task.";
+                : savedWake
+                  ? d.wakeNeedsConfirm
+                    ? "Saved live wake needs confirmation for " +
+                      (names[d.provider] || d.provider) +
+                      " (was " +
+                      (names[d.wakeProvider] ||
+                        d.wakeProvider ||
+                        "another provider") +
+                      ")."
+                    : d.savedWake === "live" && !d.direct
+                      ? "Saved Hey Jiwa live wake is paused until a direct voice provider is connected."
+                      : "Saved Hey Jiwa (" +
+                        d.savedWake +
+                        ") will resume at startup."
+                  : "Speak naturally or type a task.";
   $("wave").classList.toggle("active", !!(listening || d.active || lab));
   $("wave").classList.toggle("liveInput", !!d.voice);
   if (!d.voice || d.muted) $("wave").style.removeProperty("--signal");
@@ -383,7 +398,24 @@ function paint(d) {
   if (micModel && micModel !== d.model)
     $("detail").textContent = "Text: " + d.model + " · Voice: " + micModel;
   for (const b of all("[data-start]"))
-    b.textContent = wake ? "Turn off Hey Jiwa" : "Enable “Hey Jiwa”";
+    b.textContent = wake
+      ? "Turn off Hey Jiwa"
+      : savedWake
+        ? "Turn off saved Hey Jiwa"
+        : "Enable “Hey Jiwa”";
+  if (savedWake) {
+    $("modeInfo").textContent = d.wakeNeedsConfirm
+      ? "Saved live wake was enabled for " +
+        (names[d.wakeProvider] || d.wakeProvider || "another provider") +
+        ". Turn it off to clear it, then re-enable if you want live wake on " +
+        (names[d.provider] || d.provider) +
+        "."
+      : d.savedWake === "live" && !d.direct
+        ? "Saved live wake is paused because no direct voice provider is connected. Turn it off to clear it so it does not resume later."
+        : "Hey Jiwa (" + d.savedWake + ") is saved to resume at startup.";
+  } else {
+    mode();
+  }
   $("mode").disabled = wake;
   $("liveReplies").checked = d.liveReplies !== false;
   if (heard) $("hint").textContent = "Heard · " + heard;
@@ -465,7 +497,8 @@ for (const b of all("[data-text]"))
 const dialog = document.querySelector("dialog");
 for (const b of all("[data-start]"))
   b.onclick = () => {
-    if (current.wake !== "off") return action("stop");
+    if (current.wake !== "off" || (current.savedWake && current.savedWake !== "off"))
+      return action("wake", "off");
     if ($("mode").value === "live" && !current.direct) {
       toast("Select a direct voice model first.");
       tab("models");
@@ -473,8 +506,8 @@ for (const b of all("[data-start]"))
     }
     $("consent").textContent =
       $("mode").value === "live"
-        ? "Windows listens locally. Hey Jiwa followed by a listed shortcut runs it automatically. Nearby voices can trigger actions. Hey Jiwa alone starts sharing microphone audio and the primary display with your AI provider. Usage may cost money."
-        : "Your mic stays on locally until Stop. After “Hey Jiwa”, recognized app and navigation commands run automatically. Nearby voices can trigger actions. Say “go to sleep” for standby.";
+        ? "Windows listens locally. Hey Jiwa followed by a listed shortcut runs it automatically. Nearby voices can trigger actions. Hey Jiwa alone starts sharing microphone audio and the primary display with your AI provider. Usage may cost money. This choice is saved after the listener is ready and resumes at startup (changing providers asks for confirmation)."
+        : "Your mic stays on locally until Stop. After “Hey Jiwa”, recognized app and navigation commands run automatically. Nearby voices can trigger actions. Say “go to sleep” for standby. This choice is saved after the listener is ready and resumes at startup.";
     dialog.showModal();
   };
 $("cancel").onclick = () => dialog.close();
