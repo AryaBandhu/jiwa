@@ -411,4 +411,12 @@ test("Windows accepts 125% fractional DPI round-trips while rejecting real drift
     windowsPointerAtTarget(target, target, { dipToScreenPoint: (p) => p }),
     true,
   );
+  // Null round-trip fails closed instead of throwing.
+  assert.equal(
+    windowsPointerAtTarget(fracTarget, { x: 100, y: 200 }, {
+      dipToScreenPoint: (p) => p,
+      screenToDipPoint: () => null,
+    }),
+    false,
+  );
 });

@@ -242,5 +242,8 @@ test("nameScore treats shortcut hints and trailing role words as exact matches",
   assert.equal(nameScore("Close (Ctrl+F4)", "Close"), 3);
   assert.equal(nameScore("Send (Ctrl+Enter)", "Send button"), 3);
   assert.equal(nameScore("Save", "Save button"), 3);
+  // A literal role word in the control's own name must not tie with an exact match.
+  assert.equal(nameScore("Search box", "Search"), 2);
+  assert.equal(nameScore("Settings icon", "Settings"), 2);
   assert.equal(nameScore("Settings", "Open Settings"), 2);
 });

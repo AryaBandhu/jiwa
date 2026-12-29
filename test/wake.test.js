@@ -337,3 +337,60 @@ test("simulated restart: READY persists live wake, provider change requires conf
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("simulated restart: provider switch before READY does not persist the wrong provider", async () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jiwa-wake-"));
+  try {
+    const providerState = { direct: true, provider: "gemini" };
+    const s = createJiwaHarness({ userData: dir, providerState });
+    s.ready();
+    await s.action("wake", "live");
+    assert.equal(s.spawned.length, 1);
+    // Switch provider before listener reports READY.
+    providerState.provider = "openai";
+    s.emitLine(s.spawned[0], "READY");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(fs.existsSync(s.wakeFile), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("simulated restart: local wake persists across temporary stop and restarts automatically", async () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jiwa-wake-"));
+  try {
+    const s1 = createJiwaHarness({
+      userData: dir,
+      providerState: { direct: false, provider: "local" },
+    });
+    s1.ready();
+    await s1.action("wake", "local");
+    s1.emitLine(s1.spawned[0], "READY");
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(readWakePreference(fs.readFileSync(s1.wakeFile, "utf8")), {
+      mode: "local",
+      provider: null,
+    });
+    // Temporary session stop does not wipe saved local wake.
+    await s1.action("stop");
+    assert.deepEqual(readWakePreference(fs.readFileSync(s1.wakeFile, "utf8")), {
+      mode: "local",
+      provider: null,
+    });
+
+    const s2 = createJiwaHarness({
+      userData: dir,
+      providerState: { direct: false, provider: "local" },
+    });
+    s2.ready();
+    assert.equal(s2.spawned.length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -66,7 +66,7 @@ function windowsPointerAtTarget(target, current, screen) {
   if (typeof screen?.screenToDipPoint !== "function") return false;
   const physical = screen.dipToScreenPoint(target);
   const roundTrip = screen.screenToDipPoint(physical);
-  return current.x === roundTrip.x && current.y === roundTrip.y;
+  return !!roundTrip && current.x === roundTrip.x && current.y === roundTrip.y;
 }
 
 function alignWindowsPointer(target, current, screen, move, mode) {

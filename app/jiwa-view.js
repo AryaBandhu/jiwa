@@ -407,7 +407,7 @@ function paint(d) {
     $("modeInfo").textContent = d.wakeNeedsConfirm
       ? "Saved live wake was enabled for " +
         (names[d.wakeProvider] || d.wakeProvider || "another provider") +
-        ". Turn it off to clear, or confirm to switch to " +
+        ". Turn it off to clear it, then re-enable if you want live wake on " +
         (names[d.provider] || d.provider) +
         "."
       : d.savedWake === "live" && !d.direct

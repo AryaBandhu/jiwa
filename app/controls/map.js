@@ -169,18 +169,18 @@ const within = (outer, inner) =>
   inner.length >= 2 && (" " + outer + " ").includes(" " + inner + " ");
 const roleWord =
   /\s+(?:button|btn|link|tab|field|input|box|checkbox|radio|switch|menuitem|menu item|icon)$/i;
-function cleanLabel(text) {
-  return typeof text === "string"
-    ? labelText(text).replace(roleWord, "").trim()
-    : "";
-}
 function nameScore(name, target) {
   const a = words(name),
     b = words(target);
   if (!a || !b) return 0;
   if (a === b) return 3;
-  const ca = words(cleanLabel(name)),
-    cb = words(cleanLabel(target));
+  // Strip shortcut hints from both sides, and trailing role words only from
+  // the model's target so a literal "Search box" never ties with "Search".
+  const ca = typeof name === "string" ? words(labelText(name)) : "";
+  const cb =
+    typeof target === "string"
+      ? words(labelText(target).replace(roleWord, "").trim())
+      : "";
   if (ca && cb && ca === cb) return 3;
   if (within(a, b) || within(b, a)) return 2;
   return 0;

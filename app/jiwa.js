@@ -77,7 +77,6 @@ function start(adapter) {
     sound = fs.readFileSync(soundPath, "utf8") !== "off";
   } catch {}
   const {
-    Listener,
     readWakePreference,
     serializeWakePreference,
     decideWakeRestore,
@@ -139,6 +138,7 @@ function start(adapter) {
   }
   function enableWake(cloud) {
     wakeMode = cloud ? "live" : "local";
+    const startProvider = cloud ? adapter.state().provider : null;
     const { Listener } = require("./wake");
     const session = new Listener();
     const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, PATH } =
@@ -177,12 +177,12 @@ function start(adapter) {
           );
         };
         if (line === "READY") {
-          // Persist newly enabled mode only after the listener is ready.
-          wakeNeedsConfirm = false;
-          saveWake(
-            cloud ? "live" : "local",
-            cloud ? adapter.state().provider : null,
-          );
+          // Persist newly enabled mode only after the listener is ready, and
+          // only if the live voice provider hasn't changed while starting.
+          if (!cloud || adapter.state().provider === startProvider) {
+            wakeNeedsConfirm = false;
+            saveWake(cloud ? "live" : "local", startProvider);
+          }
           standby();
           return;
         }
