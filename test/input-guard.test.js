@@ -370,3 +370,45 @@ test("a work-area-only display change does not stop a request", () => {
   assert.equal(displayMoved(undefined), true);
   assert.equal(displayMoved([]), true);
 });
+
+test("Windows accepts 125% fractional DPI round-trips while rejecting real drift", () => {
+  const { windowsPointerAtTarget } = require("../app/input-guard");
+  // Simulate 125% scaling where DIP 100 -> physical 125 -> floor/round back to DIP 99.
+  const screen = {
+    dipToScreenPoint: ({ x, y }) => ({
+      x: Math.round(x * 1.25),
+      y: Math.round(y * 1.25),
+    }),
+    screenToDipPoint: ({ x, y }) => ({
+      x: Math.floor(x / 1.25),
+      y: Math.floor(y / 1.25),
+    }),
+    getCursorScreenPoint: () => ({ x: 99, y: 199 }),
+  };
+  const target = { x: 100, y: 200 };
+  // 100*1.25=125 -> 100, try 101 -> round(126.25)=126 -> floor(100.8)=100
+  const fracTarget = { x: 101, y: 201 };
+  const fracRoundTrip = screen.screenToDipPoint(
+    screen.dipToScreenPoint(fracTarget),
+  );
+  assert.deepEqual(fracRoundTrip, { x: 100, y: 200 });
+  assert.equal(windowsPointerAtTarget(fracTarget, fracRoundTrip, screen), true);
+  // Real drift off the round-trip pixel is still rejected.
+  assert.equal(
+    windowsPointerAtTarget(fracTarget, { x: 98, y: 200 }, screen),
+    false,
+  );
+  screen.getCursorScreenPoint = () => fracRoundTrip;
+  const moves = [];
+  assert.doesNotThrow(() =>
+    alignWindowsPointer(fracTarget, { x: 99, y: 199 }, screen, (p) =>
+      moves.push(p),
+    ),
+  );
+  assert.equal(moves.length, 1);
+  // Exact target still matches without screenToDipPoint.
+  assert.equal(
+    windowsPointerAtTarget(target, target, { dipToScreenPoint: (p) => p }),
+    true,
+  );
+});

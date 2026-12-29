@@ -38,21 +38,34 @@ function controlMap(snapshot, bounds) {
       continue;
     const name = cleanName(control.name);
     const { x, y, width, height } = control;
+    if (!name || ![x, y, width, height].every(Number.isFinite)) continue;
+    if (width < 3 || height < 3) continue;
+    // On scaled Windows displays, maximized or edge controls can overhang the
+    // display rect by a fractional pixel. Keep them if their center is inside
+    // bounds and clamp only the normalized rect, leaving target.control raw.
+    const cx = x + width / 2,
+      cy = y + height / 2;
+    const edge = 1;
     if (
-      !name ||
-      ![x, y, width, height].every(Number.isFinite) ||
-      width < 3 ||
-      height < 3 ||
-      x < bounds.x ||
-      y < bounds.y ||
-      x + width > bounds.x + bounds.width ||
-      y + height > bounds.y + bounds.height
+      cx < bounds.x ||
+      cy < bounds.y ||
+      cx >= bounds.x + bounds.width ||
+      cy >= bounds.y + bounds.height ||
+      x < bounds.x - edge ||
+      y < bounds.y - edge ||
+      x + width > bounds.x + bounds.width + edge ||
+      y + height > bounds.y + bounds.height + edge
     )
       continue;
-    const left = ((x - bounds.x) * 1000) / bounds.width,
-      top = ((y - bounds.y) * 1000) / bounds.height;
-    const w = (width * 1000) / bounds.width,
-      h = (height * 1000) / bounds.height;
+    const rx = Math.max(bounds.x, x),
+      ry = Math.max(bounds.y, y);
+    const rw = Math.min(bounds.x + bounds.width, x + width) - rx,
+      rh = Math.min(bounds.y + bounds.height, y + height) - ry;
+    if (rw < 1 || rh < 1) continue;
+    const left = ((rx - bounds.x) * 1000) / bounds.width,
+      top = ((ry - bounds.y) * 1000) / bounds.height;
+    const w = (rw * 1000) / bounds.width,
+      h = (rh * 1000) / bounds.height;
     items.push({
       name,
       role: control.role,
@@ -154,11 +167,21 @@ const words = (text) =>
     : "";
 const within = (outer, inner) =>
   inner.length >= 2 && (" " + outer + " ").includes(" " + inner + " ");
+const roleWord =
+  /\s+(?:button|btn|link|tab|field|input|box|checkbox|radio|switch|menuitem|menu item|icon)$/i;
+function cleanLabel(text) {
+  return typeof text === "string"
+    ? labelText(text).replace(roleWord, "").trim()
+    : "";
+}
 function nameScore(name, target) {
   const a = words(name),
     b = words(target);
   if (!a || !b) return 0;
   if (a === b) return 3;
+  const ca = words(cleanLabel(name)),
+    cb = words(cleanLabel(target));
+  if (ca && cb && ca === cb) return 3;
   if (within(a, b) || within(b, a)) return 2;
   return 0;
 }

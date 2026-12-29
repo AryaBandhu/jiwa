@@ -221,3 +221,26 @@ test("a failed accessibility check falls back to the picture at the click", asyn
     (e) => e.changed === true,
   );
 });
+
+test("controlMap keeps fractional-DPI edge controls whose center is inside bounds", () => {
+  const edgeControls = [
+    control(7, "button", "Top edge", 100, -0.8, 80, 40),
+    control(8, "button", "Bottom edge", 200, 1160.8, 80, 40),
+    control(9, "button", "Far outside", 200, 1220, 80, 40),
+  ];
+  const mapped = controlMap({ window: "w", controls: edgeControls }, bounds);
+  assert.equal(mapped.length, 2);
+  // Normalized boxes stay clamped inside [0, 1000] while target.control stays raw.
+  assert.equal(mapped[0].top, 0);
+  assert.equal(mapped[0].target.control.y, -0.8);
+  assert.ok(mapped[1].top + mapped[1].h <= 1000.001);
+  assert.equal(mapped[1].target.control.y, 1160.8);
+});
+
+test("nameScore treats shortcut hints and trailing role words as exact matches", () => {
+  const { nameScore } = require("../app/controls/map");
+  assert.equal(nameScore("Close (Ctrl+F4)", "Close"), 3);
+  assert.equal(nameScore("Send (Ctrl+Enter)", "Send button"), 3);
+  assert.equal(nameScore("Save", "Save button"), 3);
+  assert.equal(nameScore("Settings", "Open Settings"), 2);
+});
