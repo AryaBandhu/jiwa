@@ -13,6 +13,7 @@ const names = {
   openrouter: "OpenRouter",
   trustedrouter: "TrustedRouter",
   aimlapi: "AI/ML API",
+  aiapinetwork: "AI API (aiapi.network)",
   routerlive: "OpenRouter",
   gemini: "Google",
 };
@@ -27,6 +28,7 @@ const slots = {
   openrouter: "routerSecret",
   trustedrouter: "trustedRouterSecret",
   aimlapi: "aimlapiSecret",
+  aiapinetwork: "aiapiNetworkSecret",
   routerlive: "routerSecret",
   gemini: "geminiSecret",
 };
@@ -40,6 +42,7 @@ const variables = {
   openrouter: "OPENROUTER_API_KEY",
   trustedrouter: "TRUSTEDROUTER_API_KEY",
   aimlapi: "AIMLAPI_API_KEY",
+  aiapinetwork: "AI_API_KEY",
   routerlive: "OPENROUTER_API_KEY",
   gemini: "GEMINI_API_KEY",
 };
@@ -72,6 +75,7 @@ const defaults = {
   openrouter: "openai/gpt-6.1-terra",
   trustedrouter: "anthropic/claude-haiku-5.5",
   aimlapi: "openai/gpt-6.1-terra",
+  aiapinetwork: "deepseek-v4.1-flash",
   gemini: liveModels.gemini[0],
   routerlive: liveModels.routerlive[0],
   here: "qwen3-vl-2b",
@@ -82,6 +86,7 @@ const defaults = {
 };
 
 // Keep existing fallback priority so adding another key does not reroute requests.
+// AI_API_KEY is a generic name, so AI API (aiapi.network) is never picked from it.
 function availableKey(config, env = process.env) {
   return [
     "gemini",
@@ -115,6 +120,9 @@ function activeVariable(id, config, env) {
     id === "custom" &&
     (!config.customBaseUrl || config.customBaseUrl !== customEnvRoot(env))
   )
+    return null;
+  // Another service's key can carry this name. Use it only with this service's prefix.
+  if (id === "aiapinetwork" && !env.AI_API_KEY?.startsWith("aiapi_"))
     return null;
   return env[variables[id]] ? variables[id] : null;
 }
@@ -210,6 +218,8 @@ function saveConfig(config, prefs, storage, env = process.env) {
         key.startsWith("sk-tr-v1-")
       )
         throw Error("Choose TrustedRouter for this key.");
+      if (id !== "aiapinetwork" && id !== "custom" && key.startsWith("aiapi_"))
+        throw Error("Choose AI API (aiapi.network) for this key.");
       if (id !== "vercel" && id !== "custom" && /^vck[_-]/.test(key))
         throw Error("Choose Vercel AI Gateway for this key.");
       if (id === "vercel" && /^(sk-|AIza|AQ\.|vcp_)/.test(key))
@@ -230,6 +240,8 @@ function saveConfig(config, prefs, storage, env = process.env) {
         throw Error("Choose OpenAI for this key.");
       if (slot === "routerSecret" && !key.startsWith("sk-or-"))
         throw Error("Use an OpenRouter key beginning with sk-or-.");
+      if (id === "aiapinetwork" && !key.startsWith("aiapi_"))
+        throw Error("Use an AI API (aiapi.network) key beginning with aiapi_.");
       if (["gemini", "google"].includes(id) && key.startsWith("sk-"))
         throw Error("Use a Gemini API key from Google AI Studio.");
       if (

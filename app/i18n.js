@@ -625,6 +625,10 @@ const korean = {
     "음성 인식이 예기치 않게 중단되었습니다. 다시 시도하세요.",
   "Choose TrustedRouter for this key.":
     "이 키를 사용하려면 TrustedRouter를 선택하세요.",
+  "Choose AI API (aiapi.network) for this key.":
+    "이 키를 사용하려면 AI API (aiapi.network)를 선택하세요.",
+  "Use an AI API (aiapi.network) key beginning with aiapi_.":
+    "aiapi_로 시작하는 AI API (aiapi.network) 키를 사용하세요.",
 
   "Try scroll, screenshot, open or label.":
     "scroll, screenshot, open 또는 label을 사용하세요.",
@@ -1338,6 +1342,10 @@ const simplifiedChinese = {
     "无法启动语音识别。请重试或重新打开 Opensky。仍可输入文字。",
   "Voice stopped unexpectedly. Try again.": "语音识别意外停止。请重试。",
   "Choose TrustedRouter for this key.": "要使用此密钥，请选择 TrustedRouter。",
+  "Choose AI API (aiapi.network) for this key.":
+    "要使用此密钥，请选择 AI API (aiapi.network)。",
+  "Use an AI API (aiapi.network) key beginning with aiapi_.":
+    "请使用以 aiapi_ 开头的 AI API (aiapi.network) 密钥。",
 
   "Try scroll, screenshot, open or label.":
     "请使用 scroll、screenshot、open 或 label。",
@@ -2110,6 +2118,10 @@ const traditionalChinese = {
     "無法啟動語音辨識。請再試一次或重新開啟 Opensky。仍可輸入文字。",
   "Voice stopped unexpectedly. Try again.": "語音辨識意外停止。請再試一次。",
   "Choose TrustedRouter for this key.": "要使用此金鑰，請選擇 TrustedRouter。",
+  "Choose AI API (aiapi.network) for this key.":
+    "若要使用此金鑰，請選擇 AI API (aiapi.network)。",
+  "Use an AI API (aiapi.network) key beginning with aiapi_.":
+    "請使用以 aiapi_ 開頭的 AI API (aiapi.network) 金鑰。",
 
   "Try scroll, screenshot, open or label.":
     "請使用 scroll、screenshot、open 或 label。",
