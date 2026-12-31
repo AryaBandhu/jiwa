@@ -151,6 +151,19 @@ const services = [
       },
     ],
   },
+  {
+    name: "AI API (aiapi.network)",
+    key: /^aiapi_/,
+    keyPage: "aiapinetwork",
+    models: [
+      {
+        connection: "aiapinetwork",
+        id: "deepseek-v4.1-flash",
+        name: "DeepSeek V4.1 Flash",
+        detail: terra,
+      },
+    ],
+  },
 ];
 // Services whose whole catalogue can be browsed one level down.
 const browsable = [
@@ -159,6 +172,7 @@ const browsable = [
   "deepseek",
   "trustedrouter",
   "aimlapi",
+  "aiapinetwork",
 ];
 const chatModels = [
   {
